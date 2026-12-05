@@ -1,0 +1,139 @@
+{
+ "label": "baseline f53f13f3",
+ "code": "f53f13f3 src/memory_service_runtime/governed/world_company_context.py",
+ "runs": 15,
+ "scales": {
+  "100": {
+   "customs": {
+    "latency_ms": {
+     "p50": 284.9,
+     "p90": 313.1,
+     "max": 357.2,
+     "min": 271.9
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 58801,
+    "inventory_complete": false
+   },
+   "payroll": {
+    "latency_ms": {
+     "p50": 281.8,
+     "p90": 317.4,
+     "max": 323.2,
+     "min": 270.2
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 59398,
+    "inventory_complete": false
+   }
+  },
+  "1000": {
+   "customs": {
+    "latency_ms": {
+     "p50": 313.2,
+     "p90": 336.4,
+     "max": 350.5,
+     "min": 296.5
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 57873,
+    "inventory_complete": false
+   },
+   "payroll": {
+    "latency_ms": {
+     "p50": 311.3,
+     "p90": 348.0,
+     "max": 352.1,
+     "min": 299.5
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 59545,
+    "inventory_complete": false
+   }
+  },
+  "10000": {
+   "customs": {
+    "latency_ms": {
+     "p50": 869.4,
+     "p90": 926.2,
+     "max": 930.4,
+     "min": 836.5
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 59089,
+    "inventory_complete": false
+   },
+   "payroll": {
+    "latency_ms": {
+     "p50": 871.5,
+     "p90": 905.7,
+     "max": 913.4,
+     "min": 742.8
+    },
+    "relevant": 6,
+    "not_in_page": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "not_in_pack": {
+     "targets": 3,
+     "neighbors": 3
+    },
+    "read_objects": 46,
+    "scanned_headers": 50,
+    "chars": 59514,
+    "inventory_complete": false
+   }
+  }
+ }
+}

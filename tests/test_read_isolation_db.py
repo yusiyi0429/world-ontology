@@ -632,6 +632,24 @@ def test_enforce_company_context_reads_only_visible_objects_and_counts_what_form
     assert "inventory_range" not in runs.none["a_ic"][("company",)][0].body["retrieval"]
 
 
+def test_enforce_company_context_ranks_only_by_text_the_caller_can_read(world, runs):
+    """排序只按调用者读得到的文字打分，不然排序本身就漏出文字：问题是草稿公司长期目标块里的金丝雀，ceo 把它排第一；a_ic
+    对公司域只到 formal，草稿还没有正式内容，他只看得到标题，不因这段文字把它排上来。已确认的那个他看得到正式块，排第一。"""
+    def ranked(principal: str, key: str) -> list[str]:
+        canary = next(record["canary"] for record in world.canaries
+                      if record["object"] == key and record["kind"] == "formal_block")
+        response = world.w.clients[principal].post("/v1/world/company-context", json={
+            "question": canary, "object_limit": 100, "max_chars": 200000})
+        assert response.status_code == 200, response.text
+        return [item["object_id"] for item in response.json()["context_pack"]["materials"]]
+
+    draft = world.made["company.ltg_draft"]
+    assert ranked("ceo", "company.ltg_draft")[0] == draft
+    seen = ranked("a_ic", "company.ltg_draft")
+    assert draft in seen and seen[0] != draft
+    assert ranked("a_ic", "company.ltg")[0] == world.made["company.ltg"]
+
+
 def test_a_read_by_a_caller_holding_a_grant_logs_one_governed_read_line_with_ids_and_counts(world, runs):
     for label, pages in runs.enforce["svc"].items():
         if pages[0].status == 403:  # 应用入口要本人：Agent 在开读之前就被拒

@@ -25,6 +25,7 @@ COPIES = {
     "world_v03_registry": ("world_v02_registry", set(), set(), {"REGISTRY_FILE"}),  # #168：随包的 0.3 登记
     "world_v03_list": ("world_v02_list", {  # #168：按每个对象绑定的版本推导与取类型名（契约 0.3 第 1.5 节）
         "_LIFECYCLE", "_REGISTRY", "applies",
+        "_HEAD", "ranked_objects",  # #21：公司取材与列对象共用表头，在 SQL 里先打分再取页
     }, {"QUERY", "filters", "lifecycles"},  # 筛选的白名单与校验由路由按 0.2 的模块做，不复制
         {IMPORTS, "_domain", "list_objects", "header"}),
     "world_v03_models": ("world_v02_models", {

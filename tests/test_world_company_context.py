@@ -1,4 +1,6 @@
+import base64
 from copy import deepcopy
+import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -40,12 +42,12 @@ def company(monkeypatch):
     views = {a["object_id"]: av, b["object_id"]: bv}
     listed = []
 
-    def list_objects(conn, actual_ctx, filters, limit, cursor, reading=None):
-        assert actual_ctx is ctx and all(value is None for value in filters.values())
-        listed.append((limit, cursor))
-        return {"items": [a, b], "next_cursor": None}
+    def ranked_objects(conn, actual_ctx, question, limit, offset, reading=None):
+        assert actual_ctx is ctx
+        listed.append((limit, offset))
+        return {"items": [a, b], "next_offset": None}
 
-    monkeypatch.setattr(context.world_v03_list, "list_objects", list_objects)
+    monkeypatch.setattr(context.world_v03_list, "ranked_objects", ranked_objects)
     monkeypatch.setattr(context.readers, "read_object", lambda conn, actual_ctx, oid: views[oid])
     monkeypatch.setattr(context, "_events", lambda conn, actual_ctx, oid, since, until, limit: ([event] if oid == b["object_id"] else [], False))
     return SimpleNamespace(ctx=ctx, a=a, b=b, av=av, bv=bv, views=views, listed=listed, event_id=event_id)
@@ -62,7 +64,7 @@ def test_cross_person_dependency_evidence_enters_the_model_materials(company):
     assert "未经确认" in model_materials and "原因推断、冲突和未知须标明" in model_materials
     assert result["scope"]["scope_id"] == company.ctx.scope_id
     assert result["retrieval"]["inventory_complete"] is True
-    assert company.listed == [(50, None)]
+    assert company.listed == [(50, 0)]
     assert result["retrieval"]["external_materials"] == "not_read_by_this_endpoint"
 
 
@@ -77,14 +79,19 @@ def test_budget_omissions_remain_visible_and_do_not_claim_complete_materials(com
     assert result["retrieval"]["page_materials_complete"] is False
 
 
-def test_continuations_bind_question_company_and_person_and_keep_partial_coverage(company, monkeypatch):
-    def paged(conn, ctx, filters, limit, cursor, reading=None):
-        if cursor is None:
-            return {"items": [company.a], "next_cursor": "opaque-world-object-cursor"}
-        assert cursor == "opaque-world-object-cursor"
-        return {"items": [company.b], "next_cursor": None}
+def _rekeyed(cursor, key):
+    body = json.loads(base64.urlsafe_b64decode(cursor))
+    return base64.urlsafe_b64encode(json.dumps({**body, "k": key}).encode()).decode()
 
-    monkeypatch.setattr(context.world_v03_list, "list_objects", paged)
+
+def test_continuations_bind_question_company_and_person_and_keep_partial_coverage(company, monkeypatch):
+    def paged(conn, ctx, question, limit, offset, reading=None):
+        if offset == 0:
+            return {"items": [company.a], "next_offset": 1}
+        assert offset == 1
+        return {"items": [company.b], "next_offset": None}
+
+    monkeypatch.setattr(context.world_v03_list, "ranked_objects", paged)
     first = context.build(None, company.ctx, context.CompanyContextRequest(question="API", object_limit=1))
     cursor = first["retrieval"]["next_cursor"]
     assert cursor and first["retrieval"]["inventory_complete"] is False
@@ -99,6 +106,11 @@ def test_continuations_bind_question_company_and_person_and_keep_partial_coverag
             context.build(None, changed, context.CompanyContextRequest(question="API", object_limit=1, cursor=cursor))
     with pytest.raises(GovernedError):
         context.build(None, company.ctx, context.CompanyContextRequest(question="another question", object_limit=1, cursor=cursor))
+    for key in (["opaque-world-object-cursor"], [0], [True]):  # 改 offset 之前签出的游标（字符串）、不是正整数的都无效
+        with pytest.raises(GovernedError) as refused:
+            context.build(None, company.ctx, context.CompanyContextRequest(
+                question="API", object_limit=1, cursor=_rekeyed(cursor, key)))
+        assert refused.value.status == 422
     long_question = "跨人" * 1000
     long_page = context.build(None, company.ctx, context.CompanyContextRequest(question=long_question, object_limit=1))
     long_cursor = long_page["retrieval"]["next_cursor"]

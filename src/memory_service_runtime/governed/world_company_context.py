@@ -1,12 +1,14 @@
 """Bounded company-wide meeting materials using the existing world read projections.
 
+取哪些对象由 ``world_v03_list.ranked_objects`` 在 SQL 里按问题打分、排好再取页；材料按它的顺序进上下文包。游标里是下一页
+的 offset，按端点、调用者、筛选与问题摘要签出。
+
 装了读策略的 scope（ADR-0029，设计稿 A5、A6）：继承列对象与取对象的判级与整形（world_read_policy）。只列、只排调用者看得见的
 对象；formal 级的对象给 formal 视图，不带事件，gaps 记一条 access_withheld 与扣下的条数（withheld_count）。enforce 时
 inventory_complete 的意思是「调用者看得见的范围内完整」，retrieval 另写 inventory_range: visible。
 """
 from datetime import datetime, timedelta, timezone
 import json
-import re
 from typing import Any
 
 from . import canon, list_query, world_read_policy, world_v03_list, world_v03_readers as readers
@@ -15,7 +17,6 @@ from .world_company_context_models import INTERFACE_VERSION, CompanyContextReque
 
 
 _ENDPOINT = "world_company_context"
-_FILTERS = dict.fromkeys(("unit_id", "domain_id", "type", "period", "external_system", "external_id"))
 
 
 def _events(conn, ctx, object_id, since, until, limit):
@@ -47,40 +48,19 @@ def _material(header, view, events):
     }
 
 
-def _rank(materials, question):
-    terms = set(re.findall(r"[a-z0-9_-]{2,}", question.lower()))
-    for phrase in re.findall(r"[\u3400-\u9fff]+", question):
-        terms.update(phrase[index:index + 2] for index in range(max(1, len(phrase) - 1)))
-    scores = {}
-    for item in materials:
-        text = json.dumps(item, ensure_ascii=False).lower()
-        scores[item["ref"]] = sum(term in text for term in terms)
-    matched = {item["ref"].split("@", 1)[0] for item in materials if scores[item["ref"]]}
-
-    def related(item):
-        pins = [pin for relation in item["relations"]
-                for pin in (relation["value"] if isinstance(relation["value"], list) else [relation["value"]]) if pin]
-        return bool({pin["object_id"] for pin in pins} & matched or
-                    {entry["source"]["object_id"] for entry in item["referenced_by"]} & matched)
-
-    return sorted(materials, key=lambda item: (-scores[item["ref"]], -related(item), item["ref"]))
-
-
 def build(conn: Any, ctx: Any, request: CompanyContextRequest, *,
           reading: world_read_policy.Reading | None = None) -> dict[str, Any]:
     reading = reading or world_read_policy.Reading(conn, ctx, None, _ENDPOINT)
     filters = {**request.model_dump(exclude={"cursor", "question"}), "question_hash": canon.digest(request.question)}
     key = list_query.decode_cursor(request.cursor, _ENDPOINT, ctx, filters)
-    if key is not None and (len(key) != 1 or not isinstance(key[0], str)):
+    if key is not None and (len(key) != 1 or type(key[0]) is not int or not 0 < key[0] < 2 ** 63):
         raise GovernedError("INVALID_REQUEST", "The company context cursor is invalid.", status=422)
-    page = world_v03_list.list_objects(conn, ctx, _FILTERS, request.object_limit, key[0] if key else None,
-                                       reading=reading)
+    page = world_v03_list.ranked_objects(conn, ctx, request.question, request.object_limit, key[0] if key else 0,
+                                         reading=reading)
     observed = datetime.now(timezone.utc)
     since = observed - timedelta(days=request.recent_days)
     materials, gaps = [], []
-    for header in page["items"]:
-        if header["object_type"] == "StateSnapshot":
-            continue  # Latest states are included with their actual subject, not counted twice.
+    for header in page["items"]:  # 状态快照不在里面：最新状态随它的主体给，不重复算
         ref = f"{header['object_id']}@{header['version']}"
         if header["contract_version"] != readers.CONTRACT_VERSION:
             gaps.append({"ref": ref, "reason": "unsupported_contract", "contract_version": header["contract_version"]})
@@ -107,7 +87,8 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest, *,
             gaps.append({"ref": ref, "reason": "no_recorded_state"})
         if not view["identity"]["responsible"]["principals"]:
             gaps.append({"ref": ref, "reason": "responsible_unknown"})
-    next_cursor = list_query.encode_cursor(_ENDPOINT, ctx, filters, [page["next_cursor"]]) if page["next_cursor"] else None
+    next_cursor = (list_query.encode_cursor(_ENDPOINT, ctx, filters, [page["next_offset"]])
+                   if page["next_offset"] is not None else None)
     if request.cursor or next_cursor:
         gaps.append({"reason": "company_page_only", "message": "Combine all pages before claiming company coverage."})
     lead = (f"# 公司会议取材\n问题：{request.question}\n读取时点：{observed.isoformat()}\n"
@@ -118,7 +99,7 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest, *,
     lead += f"事件窗口：{since.isoformat()} 至 {observed.isoformat()}；每对象最多最新 {request.max_events_per_object} 条。\n"
     markdown, included, omitted = lead, [], []
     included_materials = []
-    for item in _rank(materials, request.question):
+    for item in materials:
         section = f"\n## {item['title']}〔{item['ref']}〕\n" + json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n"
         if len(markdown) + len(section) > request.max_chars:
             omitted.append(item["ref"])

@@ -2,7 +2,7 @@
 
 `POST /v1/world/company-context` 是锁版契约之外的只读辅助入口。MCP 名为 `world_get_company_context`，只读凭据也可调用。它复用当前调用者的公司 scope 和现有 world 对象、负责人、关系、状态及事件读投影，不接受请求正文指定公司或借用其他身份；不会写业务对象、回执或来源。
 
-请求必填 `question`（最多 2000 字），可选 `object_limit`（1—100，默认 50）、`max_chars`（4000—200000，默认 60000）、`recent_days`（1—365，默认 30）、`max_events_per_object`（1—20，默认 5）和 `cursor`。没有月份、目标 Task 或责任单元筛选；每页按当前公司既有对象清单读取，再按问题词及跨对象关联排序，排序不构成因果判断。
+请求必填 `question`（最多 2000 字），可选 `object_limit`（1—100，默认 50）、`max_chars`（4000—200000，默认 60000）、`recent_days`（1—365，默认 30）、`max_events_per_object`（1—20，默认 5）和 `cursor`。没有月份、目标 Task 或责任单元筛选；在当前公司全部可读对象上先按问题打分（问题与对象标题、正文的三元组相似度，关系相连的对象另加分；只读到正式内容的对象只按正式内容打分）、排好再分页，排序不构成因果判断。
 
 `context_pack.markdown` 是可交给现有模型的材料，包含业务版本、正式内容指针、推导生命周期、负责人、依赖、正文、最新快照及近期事件。快照保留 `as_of` 和来源，事件保留事实与记录时间、更正关系；二者不表示正式确认。World Capture 和服务来源写入的事件，`content.text` 是 `world-source-evidence/0.1` 的 JSON，结论（`value`）排在最后；读回时每条事件另给 `readable_text`，第一行是「类别：结论」，原话另起一行，其余事件为 `null`。截断正文的读方请先用它（取事件、事件检索同样给出；需求 A15）。`context_pack.materials` 保留同一批实际入包材料，便于来源复核和运行日志，不包含因预算遗漏的正文。字符预算针对 Markdown，而非含重复机器材料的整个 HTTP 响应。
 

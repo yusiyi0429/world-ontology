@@ -8,7 +8,7 @@ v0.10.0 及以前的包带五个镜像、用自带库的 `compose.yaml` 和 `sta
 
 ## 0. 使用方要先准备好
 
-- PostgreSQL 17，装好 pgvector（≥ 0.7）；一个库，三个身份：应用、迁移（库属主）、备份（`BYPASSRLS`、`pg_read_all_data`、默认只读）。三个身份的期望值写进 `.env` 的 `POSTGRES_EXPECTED_*`。
+- PostgreSQL 17，装好 pgvector（≥ 0.7），实例带 pg_trgm（contrib 自带的受信任扩展，迁移身份迁移时自己装）；一个库，三个身份：应用、迁移（库属主）、备份（`BYPASSRLS`、`pg_read_all_data`、默认只读）。三个身份的期望值写进 `.env` 的 `POSTGRES_EXPECTED_*`。
 - S3 兼容的对象存储：证据桶开版本化与对象锁，设默认保留（GOVERNANCE）；应用账号与可选的只读备份账号。
 - 放部署文件的固定目录，目录名就是 compose 项目名。
 

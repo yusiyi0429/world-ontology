@@ -71,3 +71,22 @@ def test_http_paging_does_not_present_a_window_as_a_complete_company(world):
     assert changed_question.status_code == 422
     unknown = client.post("/v1/world/company-context?company_id=other", json=body)
     assert unknown.status_code == 422
+
+
+def test_http_ranks_the_matching_object_and_what_depends_on_it_before_the_rest(world):
+    w = world.w
+    parent = w.ref(world.made["M_est"])
+    for index in range(3):
+        w.create("owner", "Task", "eo", {"title": f"Synthetic unrelated chore {index}", "parent_ref": parent})
+    match = w.create("owner", "Task", "eo", {"title": "Synthetic zephyr ledger reconciliation", "parent_ref": parent,
+        "blocks": {"definition": {"text": "Reconcile the zephyr ledger before the quarterly close."}}})["object_id"]
+    neighbour = w.create("owner", "Task", "eo", {"title": "Synthetic follow-up", "parent_ref": parent})["object_id"]
+    w.act("owner", "world_relate", neighbour, {"field": "depends_on", "refs": [w.ref(match)]})
+    response = w.clients["agent"].post("/v1/world/company-context", json={
+        "question": "zephyr ledger reconciliation", "object_limit": 3, "max_chars": 200000})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    ranked = [item["object_id"] for item in result["context_pack"]["materials"]]
+    # 建在最后的对象排进了第一页；与它相连的是 depends_on 它的 Task 和它的上级（parent_ref），排在其余对象前
+    assert ranked[0] == match and set(ranked[1:]) == {neighbour, world.made["M_est"]}
+    assert result["retrieval"]["next_cursor"]

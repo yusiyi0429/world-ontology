@@ -11,8 +11,9 @@
 
 装了读策略的 scope（ADR-0029）：调用者看得见什么由路由开的 ``Reading``（world_read_policy）判，enforce 时在 SQL 里只列
 full 与 formal 的行（状态快照只列 full 的），不计条数；formal 的行表头取正式内容指针那一修订、不给活动属性
-external_refs，所以按外部引用查找只找能 full 读的；按单元筛的单元要至少 formal，否则 404。没给 ``reading``（公司取材
-等组合读面）时照旧。
+external_refs，所以按外部引用查找只找能 full 读的；按单元筛的单元要至少 formal，否则 404。没给 ``reading`` 时照旧。
+
+公司取材（world_company_context）的一页对象由 ``ranked_objects`` 取：候选与表头同列对象，按问题先打分、再截断取页。
 """
 from __future__ import annotations
 
@@ -66,6 +67,18 @@ _PERIOD = f"""CASE o.object_type
     WHEN 'Activity' THEN {_up(_up(_up('r.payload', 'parent_ref'), 'parent_ref'), 'goal_ref')}->>'period' END"""
 
 
+# 列对象与公司取材共用的表头：本 scope 的 world 对象、它的最新修订与当前绑定。
+_HEAD = """SELECT o.object_id, o.object_type, o.domain_id, o.created_at, o.object_version,
+                  r.object_version AS version, r.revision_id, r.payload->>'title' AS title,
+                  r.payload->'external_refs' AS external_refs, b.contract_version
+             FROM gov_objects o
+             JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
+             JOIN LATERAL (SELECT protocol_id, contract_version FROM gov_object_protocol_bindings
+                            WHERE scope_id=o.scope_id AND object_id=o.object_id
+                            ORDER BY binding_version DESC, recorded_at DESC, binding_id DESC LIMIT 1) b ON true
+            WHERE o.scope_id=%s AND b.protocol_id='world'"""
+
+
 def _cursor_key(ctx: Any, given: dict[str, Any], cursor: str | None) -> list[str] | None:
     """游标里是上一页最后一项的（建立时刻, 对象 id）；游标须是本端点、本 scope、本调用者、同一组筛选签出的。"""
     raw = list_query.decode_cursor(cursor, ENDPOINT, ctx, given)
@@ -102,15 +115,7 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
     reading = reading or world_read_policy.Reading(conn, ctx, None, ENDPOINT)
     domain = _domain(conn, ctx, given, reading)
     key = _cursor_key(ctx, given, cursor)
-    sql = """SELECT o.object_id, o.object_type, o.domain_id, o.created_at, o.object_version,
-                    r.object_version AS version, r.revision_id, r.payload->>'title' AS title,
-                    r.payload->'external_refs' AS external_refs, b.contract_version
-               FROM gov_objects o
-               JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
-               JOIN LATERAL (SELECT protocol_id, contract_version FROM gov_object_protocol_bindings
-                              WHERE scope_id=o.scope_id AND object_id=o.object_id
-                              ORDER BY binding_version DESC, recorded_at DESC, binding_id DESC LIMIT 1) b ON true
-              WHERE o.scope_id=%s AND b.protocol_id='world'"""
+    sql = _HEAD
     params: list[Any] = [ctx.scope_id]
     if domain is not None:
         sql += " AND o.domain_id=%s"
@@ -144,6 +149,49 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
     return {"items": [header(row, derived[row["object_id"]]) for row in rows],
             "next_cursor": list_query.encode_cursor(ENDPOINT, ctx, given, [last["created_at"], last["object_id"]])
             if more and last else None}
+
+
+def ranked_objects(conn: Any, ctx: Any, question: str, limit: int, offset: int, *,
+                   reading: world_read_policy.Reading) -> dict[str, Any]:
+    """公司取材的一页对象头：在 scope 里全部可读的对象（同列对象，不含状态快照）上按问题打分，再截断取页。
+
+    分数是 word_similarity(问题, 对象文字)（迁移 0074 的 gov_world_search_text），加上关系相连的候选里最高分的一半，
+    两个方向都算。文字与关系只取调用者读得到的那一修订：能 full 读的取最新修订、全部块；只到 formal 的取正式内容指针
+    那一修订的正式块，还没有正式内容（或绑在 0.2、0.1，只认 full）的只取标题。不然排序本身就把他看不到的文字漏出去。
+    同分按建立时刻、对象 id。返回本页表头与下一页的 offset（没有下一页为 None）。"""
+    db._assignments(conn, ctx)  # 同列对象：scope 内没有生效指派是 403
+    visible = reading.objects_condition("o") or ("TRUE", [])
+    full = reading.objects_condition("g", full_only=True) or ("TRUE", [])  # 没有读策略与 shadow 时都是 full
+    formal = {kind: sorted(world_read_policy.formal_block_ids(kind)) for kind in world_registry.object_types()}
+    fields = sorted({item["field"] for spec in world_registry.registry()["objects"] for item in spec["relation_fields"]})
+    sql = f"""WITH c AS ({_HEAD} AND o.object_type <> 'StateSnapshot' AND {visible[0]}),
+        s AS (SELECT g.object_id, t.payload, word_similarity(%s, gov_world_search_text(t.payload, CASE
+                       WHEN f.full_read THEN NULL
+                       WHEN g.effective_revision_id IS NULL OR c.contract_version <> %s THEN '{{}}'::text[]
+                       ELSE ARRAY(SELECT jsonb_array_elements_text(%s::jsonb -> g.object_type)) END)) AS score
+                FROM c JOIN gov_objects g ON g.scope_id=%s AND g.object_id=c.object_id
+                CROSS JOIN LATERAL (SELECT {full[0]} AS full_read) f
+                JOIN gov_object_revisions t ON t.scope_id=g.scope_id AND t.revision_id=CASE WHEN f.full_read
+                     THEN g.latest_revision_id ELSE COALESCE(g.effective_revision_id, g.latest_revision_id) END),
+        pins AS (SELECT s.object_id::text AS source, p.pin->>'object_id' AS target
+                   FROM s CROSS JOIN unnest(%s::text[]) AS rel(field)
+                   CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(s.payload->rel.field)
+                       WHEN 'array' THEN s.payload->rel.field WHEN 'object' THEN jsonb_build_array(s.payload->rel.field)
+                       ELSE '[]'::jsonb END) AS p(pin)
+                  WHERE jsonb_typeof(p.pin) = 'object'),
+        near AS (SELECT l.object_id, max(n.score) AS score
+                   FROM (SELECT source AS object_id, target AS other FROM pins
+                         UNION ALL SELECT target, source FROM pins) l
+                   JOIN s n ON n.object_id::text = l.other GROUP BY l.object_id)
+        SELECT c.* FROM c JOIN s ON s.object_id=c.object_id LEFT JOIN near ON near.object_id=c.object_id::text
+         ORDER BY s.score + 0.5 * COALESCE(near.score, 0) DESC, c.created_at, c.object_id OFFSET %s LIMIT %s"""
+    params = [ctx.scope_id, *visible[1], question, CONTRACT_VERSION, Jsonb(formal), ctx.scope_id, *full[1], fields,
+              offset, limit + 1]
+    # 不用服务端预备语句：同一连接上执行多次后 PG 改用通用计划，1 万个对象的 scope 上从约 0.2 s 变成约 3 s（#21 实测）。
+    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params, prepare=False).fetchall()])
+    more, rows = len(rows) > limit, rows[:limit]
+    return {"items": [header(row, _LIFECYCLE[row["contract_version"]](conn, ctx, row)) for row in rows],
+            "next_offset": offset + limit if more else None}
 
 
 def header(row: dict[str, Any], lifecycle: dict[str, Any] | None) -> dict[str, Any]:

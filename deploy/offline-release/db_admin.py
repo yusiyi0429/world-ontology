@@ -411,6 +411,9 @@ def _check_migration(conn, roles: dict[str, str], problems: list[str], report: d
         problems.append("vector_extension_not_installed")
     elif _version_key(version[1]) < (0, 7):
         problems.append("vector_older_than_0_7")
+    # pg_trgm 由迁移 0074 用迁移身份装（受信任扩展），只要实例上有安装文件。
+    if not conn.execute("SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name='pg_trgm')").fetchone()[0]:
+        problems.append("pg_trgm_not_available")
     conn.rollback()
 
 
@@ -491,7 +494,7 @@ def preflight() -> dict:
     - 三个连接串：不是占位、写法合规、没有多余参数、主机端口库名用户名与 POSTGRES_EXPECTED_* 一致、用户名两两不同；
     - 用每个身份连上后核 current_database()、current_user、session_user；
     - 应用身份：不是超级用户、不能绕过 RLS、没有建库建角色复制权、不拥有任何对象、不是库属主、不是另外两个身份的成员；
-    - 迁移身份：是库属主、不是超级用户、不能绕过 RLS、没有成员；public schema 与库的 CONNECT 按清单收紧；PG ≥ 17、vector ≥ 0.7；
+    - 迁移身份：是库属主、不是超级用户、不能绕过 RLS、没有成员；public schema 与库的 CONNECT 按清单收紧；PG ≥ 17、vector ≥ 0.7、有 pg_trgm；
     - 备份身份：能绕过 RLS、默认只读、是 pg_read_all_data 成员、不是超级用户、不拥有对象；
     - 证据桶：版本化、对象锁、默认保留期都开着（应用凭据，只读）；配了 CA 文件时镜像要认得它。
     """

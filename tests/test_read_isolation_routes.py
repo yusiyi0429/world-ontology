@@ -143,7 +143,10 @@ QUERIES = {
     ("world_v03_readers", "authorize_receipt"): (2, WRITE),
     ("world_v03_readers", "refuse_replay_if_revoked_after_upgrade"): (1, WRITE),
     ("world_v03_list", "_LATEST_PAYLOAD"): (2, "周期口径：从列出的行往上取周期，只用来筛选，不出内容"),
-    ("world_v03_list", "list_objects"): (2, "列对象：enforce 时加 Reading.objects_condition，shadow 时 Reading.listed 逐行记下"),
+    ("world_v03_list", "_HEAD"): (2, "列对象与公司取材的表头：调用方 enforce 时加 Reading.objects_condition，shadow 时 "
+                                    "Reading.listed 逐行记下"),
+    ("world_v03_list", "ranked_objects"): (2, "公司取材打分读哪一修订：full 的读最新修订，只到 formal 的读正式内容指针那一"
+                                             "修订、只按正式块或标题打分（Reading.objects_condition 的 full_only）"),
     ("world_event_search", "find_events"): (1, "cites 的存在性：不存在 404，存在的再由 Reading.require_event 判可见"),
     ("world_v03_gates", "_require_v03"): (1, "只看绑定的契约版本，不出内容"),
     ("world_v03_gates", "_objects"): (2, GATES),

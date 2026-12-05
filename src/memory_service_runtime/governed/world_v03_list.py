@@ -187,7 +187,8 @@ def ranked_objects(conn: Any, ctx: Any, question: str, limit: int, offset: int, 
          ORDER BY s.score + 0.5 * COALESCE(near.score, 0) DESC, c.created_at, c.object_id OFFSET %s LIMIT %s"""
     params = [ctx.scope_id, *visible[1], question, CONTRACT_VERSION, Jsonb(formal), ctx.scope_id, *full[1], fields,
               offset, limit + 1]
-    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params).fetchall()])
+    # 不用服务端预备语句：同一连接上执行多次后 PG 改用通用计划，1 万个对象的 scope 上从约 0.2 s 变成约 3 s（#21 实测）。
+    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params, prepare=False).fetchall()])
     more, rows = len(rows) > limit, rows[:limit]
     return {"items": [header(row, _LIFECYCLE[row["contract_version"]](conn, ctx, row)) for row in rows],
             "next_offset": offset + limit if more else None}

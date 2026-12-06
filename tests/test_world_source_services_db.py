@@ -216,11 +216,13 @@ def test_configuration_names_only_domains_of_this_company(world, tmp_path):
     assert refused.value.code == "INVALID_REQUEST"
 
 
-def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain(world, tmp_path):
-    """P7：按域授权不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认）后，域里的对象不再算选中：
-    状态不刷，会议事实也不记（记事实本身按 scope 判权，挡在来源选择这一层）。"""
+@pytest.mark.parametrize("by", ["domain", "named"])
+def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there(world, tmp_path, by):
+    """P7：来源选择不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认）后，域里的对象不再算选中，
+    按域选的和点名选的一样（#55）：状态不刷，会议事实也不记（记事实本身按 scope 判权，挡在来源选择这一层）。"""
     eo, company = world.ids["domains"]["eo"], world.ids["domains"]["company"]
-    grant = _configure(world, tmp_path, choice=_choice(target_domain_ids=[eo]))
+    targets = {"target_domain_ids": [eo]} if by == "domain" else {"target_task_ids": [world.made["T_prog"]]}
+    grant = _configure(world, tmp_path, choice=_choice(**targets))
 
     def owner(sql, *args):
         with control._connect() as conn:
@@ -238,9 +240,9 @@ def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain
         before = world.w.read(world.made["T_prog"])["records"]["latest_state"]
         events = _event_ids(world, world.made["T_prog"])
         imported = _service_import(world, grant, world.made["T_prog"], "service-domain-after-revocation", "Synthetic write after revocation.")
-        assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
-        assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
         assert _event_ids(world, world.made["T_prog"]) == events
+        assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
     finally:
         owner("UPDATE gov_role_assignments SET active=true WHERE scope_id=%s AND assignment_id = ANY(%s)",
               world.ids["scope_id"], [row["assignment_id"] for row in held])

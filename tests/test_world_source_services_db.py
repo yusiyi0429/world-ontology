@@ -243,6 +243,8 @@ def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there(world, tm
         assert _event_ids(world, world.made["T_prog"]) == events
         assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
         assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
+        assert "target_ref" in imported["pending"]["missing_fields"]
+        assert not [c for c in imported["pending"]["candidates"] if world.made["T_prog"] in c["target_ref"]]
     finally:
         owner("UPDATE gov_role_assignments SET active=true WHERE scope_id=%s AND assignment_id = ANY(%s)",
               world.ids["scope_id"], [row["assignment_id"] for row in held])

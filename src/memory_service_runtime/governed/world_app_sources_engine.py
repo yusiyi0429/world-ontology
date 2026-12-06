@@ -70,9 +70,8 @@ def _placement(conn, ctx, current):
     target = parse_ref(item["target_ref"])["object_id"] if item.get("target_ref") else None
     candidates = []
     missing = [key for key in ("target_ref", "field_key", "quote", "occurred_at") if item.get(key) is None]
-    selected_ids = [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]
-    if target not in selected_ids and target_in_choice(conn, ctx, choice, target):
-        selected_ids.append(target)
+    selected_ids = [object_id for object_id in dict.fromkeys([*choice["target_task_ids"], *choice.get("target_mission_ids", []), target])
+                    if target_in_choice(conn, ctx, choice, object_id)]
     for task_id in selected_ids:
         if target in selected_ids and task_id != target:
             continue

@@ -3,10 +3,12 @@ from typing import Annotated
 from uuid import UUID
 from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import Field, field_validator, model_validator
 
-from . import db, world_app_sources_engine as engine, world_app_sources_store as sources
+from . import db, list_query, world_app_sources_engine as engine, world_app_sources_store as sources
+from . import world_object_aliases as aliases
+from .world_app_sources_guards import assert_selection_current
 from .routes import bearer
 from .errors import GovernedError
 from .world_app_sources_models import (ClarifySource, ImportSource, ServiceConnection, ServiceImportResult,
@@ -52,6 +54,17 @@ def connection(token: Annotated[str, Depends(bearer)]):
                 "write_available": bool(ctx.access_level == "full" and grant["currently_valid"] and
                     selected["status"] == "active" and selected["version"] == grant["selection_version"]),
                 "read_scope": "current_company", "business_approval": "not_granted"}
+
+
+@router.get("/candidates", response_model=aliases.Candidates, response_model_exclude_unset=True)
+def candidates(request: Request, token: Annotated[str, Depends(bearer)],
+               name: Annotated[str, Query(min_length=1, max_length=200)], limit: Annotated[int, Query(ge=1, le=50)] = 10):
+    """本服务的来源选择里按标题与别名找候选（#23，ADR-0034）：按域选的，只认服务此刻在那个域有生效指派的。"""
+    list_query.strict_query(request.query_params, {"name", "limit"})
+    with service_operation(token) as grant, db.transaction(token) as (conn, ctx):
+        require_service(conn, ctx)
+        selected = assert_selection_current(conn, ctx, str(grant["selection_id"]), grant["selection_version"])
+        return aliases.candidates(conn, ctx, selected, name, limit)
 
 
 @router.post("/imports", response_model=ServiceImportResult, response_model_exclude_unset=True)

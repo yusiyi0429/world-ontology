@@ -1,16 +1,18 @@
 """对象别名（#23，ADR-0034）：对象之外的一份单独记录（迁移 0075），不进 world 0.3 契约、不进对象修订，不是正式内容。
 
-- ``normalize``、``match_key``：唯一的规范化。写进来的别名都过它；比较用 match_key（规范化后 casefold）。
+- ``normalize``、``match_key``：唯一的规范化。写进来的别名与查找的名字都过它；比较用 match_key（规范化后 casefold）。
 - ``read``、``write``：一个绑在 0.3 的对象的当前别名（版本最大的一行；没有时版本 0、空清单）。只有能 full 读这个对象的人
   看得到、改得了，否则 404。谁能改借 world_revise_object 的判权（world_v03.check_activity_reviser），另加两条：只认人，
   有生命周期的对象到了终态不改。
+- ``candidates``：一份来源选择授权的 Task、Mission 里，按标题与别名找候选，一个对象一条、带它最好的匹配依据，全部
+  返回、不替调用者挑。能 full 读的对象才按别名匹配，只到 formal 的只按它能读的那一修订的标题。
 
 import 层：服务层；引 world_v03（判权）、0.3 的读取与登记、world_read_policy（读隔离）与库、错误、模型基类。
 """
 from __future__ import annotations
 
 import unicodedata
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, StrictInt, StrictStr, field_validator
 
@@ -23,6 +25,10 @@ from .world_v03_models import CONTRACT_VERSION
 
 MAX_ALIASES = 20
 MAX_ALIAS_LENGTH = 60
+# 相近匹配的下限，比的是 word_similarity(名字, 标题或别名)。起点 0.6 漏掉中文简称：标题「支付系统重构」，问「支付重构」
+# 实测 0.4（连写的汉字在 pg_trgm 里是一个词，简称缺了中间的字，三元组就少一截）。取 0.4；同前缀的兄弟（「支付对账」
+# 也是 0.4）因此成为候选，由调用者挑。实测见 ADR-0034。
+SIMILAR_THRESHOLD = 0.4
 _SURFACE = "world_object_aliases"
 
 
@@ -38,6 +44,10 @@ def match_key(text: str) -> str:
 def _has_control(text: str) -> bool:
     """规范化后还剩控制字符（NUL 之类，空白已经并掉）：库里的 text 存不下 NUL，一律当作不合法。"""
     return any(unicodedata.category(char) == "Cc" for char in text)
+
+
+def _invalid(message: str) -> GovernedError:
+    return GovernedError("INVALID_REQUEST", message, status=422)
 
 
 class AliasesWrite(StrictModel):
@@ -63,6 +73,24 @@ class ObjectAliases(ResponseModel):
     aliases: list[str]
     recorded_by: str | None
     recorded_at: str | None
+
+
+class Candidate(ResponseModel):
+    ref: str  # <object_id>@<调用者能读的那一修订的版本>
+    type: Literal["Task", "Mission"]
+    title: str
+    match: Literal["exact", "similar"]
+    matched_on: Literal["title", "alias"]
+    matched_text: str
+    score: float
+
+
+class Candidates(ResponseModel):
+    selection_id: str
+    selection_version: int
+    name: str
+    candidates: list[Candidate]
+    truncated: bool
 
 
 def _current(conn: Any, ctx: Any, object_id: str) -> dict[str, Any]:
@@ -111,3 +139,67 @@ def write(conn: Any, ctx: Any, object_id: str, body: AliasesWrite) -> dict[str, 
     if row is None:
         raise GovernedError("VERSION_CONFLICT", "The aliases changed concurrently.")
     return db.jsonable(row)
+
+
+# 候选池：选择点名的 Task、Mission，加上按域选的域里此刻的 Task、Mission——调用者此刻在那个域有生效指派才算
+# （同 world_app_sources_guards.target_in_choice，这里按集合查）；再与读隔离取交集。别名只给能 full 读的行。
+_POOL = """SELECT o.object_id, o.object_type, o.domain_id, r.object_version AS version, r.revision_id,
+                  r.payload->>'title' AS title, r.payload->'external_refs' AS external_refs, a.aliases
+             FROM gov_objects o
+             JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
+             JOIN LATERAL (SELECT protocol_id, contract_version FROM gov_object_protocol_bindings
+                            WHERE scope_id=o.scope_id AND object_id=o.object_id
+                            ORDER BY binding_version DESC, recorded_at DESC, binding_id DESC LIMIT 1) b ON true
+             LEFT JOIN LATERAL (SELECT x.aliases FROM gov_world_object_aliases x
+                                 WHERE x.scope_id=o.scope_id AND x.object_id=o.object_id
+                                 ORDER BY x.version DESC LIMIT 1) a ON {full}
+            WHERE o.scope_id=%s AND b.protocol_id='world' AND b.contract_version=%s
+              AND o.object_type IN ('Task','Mission')
+              AND (o.object_id = ANY(%s::uuid[])
+                   OR (o.domain_id = ANY(%s::uuid[])
+                       AND EXISTS (SELECT 1 FROM gov_role_assignments g
+                                    WHERE g.scope_id=o.scope_id AND g.principal_id=%s AND g.domain_id=o.domain_id
+                                      AND g.active AND g.valid_from<=clock_timestamp()
+                                      AND (g.valid_to IS NULL OR g.valid_to>clock_timestamp()))))
+              AND {visible}"""
+
+
+def candidates(conn: Any, ctx: Any, selected: dict[str, Any], name: str, limit: int) -> dict[str, Any]:
+    """selected 是 world_app_sources_store.selection 给的那份选择（已核过还有效）。先精确（标题或别名，按 match_key），
+    再相近（word_similarity 不低于 SIMILAR_THRESHOLD）；排序：精确在前，分数高的在前，再按对象 id。"""
+    wanted = match_key(name)
+    if not wanted or _has_control(wanted):
+        raise _invalid("The name is empty after normalization or has control characters.")
+    choice = selected["payload"]["choice"]
+    named = [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]
+    with world_read_policy.reading(conn, ctx, _SURFACE) as reading:
+        visible = reading.objects_condition("o") or ("TRUE", [])
+        full = reading.objects_condition("o", full_only=True) or ("TRUE", [])  # 没有读策略与 shadow 时都是 full
+        params = [*full[1], ctx.scope_id, CONTRACT_VERSION, named, choice.get("target_domain_ids", []),
+                  ctx.principal_id, *visible[1]]
+        rows = reading.listed([db.jsonable(row) for row in conn.execute(
+            _POOL.format(full=full[0], visible=visible[0]), params, prepare=False).fetchall()])
+    texts = {(row["object_id"], on, text) for row in rows
+             for on, text in [("title", row["title"] or ""), *(("alias", alias) for alias in row["aliases"] or [])]}
+    keys = sorted({match_key(text) for _, _, text in texts} - {wanted})
+    scores = {item["k"]: item["score"] for item in conn.execute(
+        "SELECT k, round(word_similarity(%s, k)::numeric, 4)::float8 AS score FROM unnest(%s::text[]) AS k",
+        (wanted, keys)).fetchall()} if keys else {}
+    best: dict[str, tuple] = {}
+    for object_id, on, text in texts:
+        exact = match_key(text) == wanted
+        score = 1.0 if exact else scores[match_key(text)]
+        if not exact and score < SIMILAR_THRESHOLD:
+            continue
+        rank = (exact, score, on == "title", text)
+        if object_id not in best or rank > best[object_id][0]:
+            best[object_id] = (rank, on, text)
+    heads = {row["object_id"]: row for row in rows}
+    found = sorted(best.items(), key=lambda item: (not item[1][0][0], -item[1][0][1], item[0]))
+    return {"selection_id": str(selected["selection_id"]), "selection_version": selected["version"],
+            "name": normalize(name),
+            "candidates": [{"ref": f"{object_id}@{heads[object_id]['version']}", "type": heads[object_id]["object_type"],
+                            "title": heads[object_id]["title"], "match": "exact" if rank[0] else "similar",
+                            "matched_on": on, "matched_text": text, "score": rank[1]}
+                           for object_id, (rank, on, text) in found[:limit]],
+            "truncated": len(found) > limit}

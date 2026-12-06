@@ -25,7 +25,7 @@ _LEGACY = "legacy 与 Contract-A：db.object_row 按域的激活策略判读，�
 _SOURCES = "来源选择、导入、运行与提醒：按凭证摘要做属主 RLS（迁移 0045、0047 起），只是本人的（A5：不变）"
 _WORK = "工作项：按凭证摘要做属主 RLS（迁移 0045、0046），只是本人的（A5：不变）"
 _CLARK = "Clark GraphKnowledge 只读 façade：走 ADAPTER_AUTH，不读 world 治理表（A7）"
-_ALIASES = ("对象别名（#23，ADR-0034）：经 Reading.require_full 判，只给能 full 读对象的；"
+_ALIASES = ("对象别名与按名字找候选（#23，ADR-0034）：经 Reading.require_full 与 objects_condition 判，别名只给 full 的；"
             "不收代读头，不在泄漏矩阵，formal 与看不见的读者由 test_world_object_aliases_db 测")
 UNCHANGED = {
     ("GET", "/v1/world/roster"): "名册：身份投影，不含业务内容（A5：不变）",
@@ -48,6 +48,8 @@ UNCHANGED = {
     ("GET", "/v1/world-app/work-items"): _WORK, ("GET", "/v1/world-app/work-items/{item_id}"): _WORK,
     ("GET", "/v1/world-app/work-items/{item_id}/result"): _WORK,
     ("GET", "/v1/world-app/objects/{object_id}/aliases"): _ALIASES,
+    ("GET", "/v1/world-app/sources/{selection_id}/candidates"): _ALIASES,
+    ("GET", "/v1/world-service/sources/candidates"): _ALIASES,
     **{("GET", path): _SOURCES for path in (
         "/v1/world-app/sources", "/v1/world-app/sources/imports", "/v1/world-app/sources/imports/{import_id}/impact",
         "/v1/world-app/sources/imports/{import_id}/result", "/v1/world-app/sources/{selection_id}",
@@ -100,7 +102,7 @@ def test_every_mcp_read_tool_forwards_to_a_classified_route():
 # ------------------------------------------------------------------ 静态检查
 # 读模块：服务直接读面的，与取上下文、公司取材。冻结的 0.1、0.2 读侧不在其中：那里的对象在路由分派时只认 full。
 READ_MODULES = ("world_read_policy", "world_v03_readers", "world_v03_list", "world_event_search", "world_v03_gates",
-                "world_v03_strategy", "world_v03_context", "world_company_context")
+                "world_v03_strategy", "world_v03_context", "world_company_context", "world_object_aliases")
 TABLES = re.compile(r"\b(?:FROM|JOIN)\s+(?:gov_objects|gov_object_revisions|gov_world_events)\b")
 POLICY = "判级本身：读策略、授权、参与与对象、事件的级别（world_read_policy）"
 SAME = "只取读面已判过级的对象本身，或与它同域的快照、以它为主体的事件（契约第 7 节）"
@@ -162,6 +164,8 @@ QUERIES = {
     ("world_v03_context", "_latest"): (1, CONTEXT),
     ("world_v03_context", "_carried_in"): (1, CONTEXT),
     ("world_v03_context", "_carried_issue"): (6, CONTEXT),
+    ("world_object_aliases", "_POOL"): (2, "按名字找候选的池：调用方加 Reading.objects_condition，别名只连 full_only 的行，"
+                                         "表头经 Reading.listed（formal 的换成正式内容指针那一修订）"),
     ("world_company_context", "_events"): (1, "公司取材：只取 full 的对象的事件（formal 级扣下），cited_by 经 "
                                               "Reading.event_views；对象经列对象与取对象的判级"),
 }

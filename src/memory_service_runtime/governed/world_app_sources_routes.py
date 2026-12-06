@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime
 
-from . import canon, db, list_query, world_v03_readers
+from . import canon, db, list_query, world_object_aliases as aliases, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
@@ -178,6 +178,20 @@ def read_source_targets(selection_id: UUID, request: Request, token: Annotated[s
         return {"selection_id": str(selection_id), "selection_version": selected["version"],
                 "since": since.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
                 "targets": capture.targets_view(conn, ctx, choice, since)}
+
+
+@router.get("/{selection_id}/candidates", response_model=aliases.Candidates, response_model_exclude_unset=True)
+def read_source_candidates(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
+                           name: Annotated[str, Query(min_length=1, max_length=200)],
+                           limit: Annotated[int, Query(ge=1, le=50)] = 10):
+    """所选 Task、Mission 里按标题与别名找候选，全部返回、不替调用者挑（#23，ADR-0034）。"""
+    list_query.strict_query(request.query_params, {"name", "limit"})
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx)
+        selected = sources.selection(conn, ctx, str(selection_id))
+        if selected["status"] != "active":
+            raise GovernedError("SOURCE_AUTHORIZATION_CHANGED", "The source choice was revoked; it has no targets to search.", status=403)
+        return aliases.candidates(conn, ctx, selected, name, limit)
 
 
 @router.post("/{selection_id}/revoke", response_model=SourceSelectionEnvelope, response_model_exclude_unset=True)

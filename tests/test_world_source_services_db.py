@@ -216,11 +216,13 @@ def test_configuration_names_only_domains_of_this_company(world, tmp_path):
     assert refused.value.code == "INVALID_REQUEST"
 
 
-def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain(world, tmp_path):
-    """P7：按域授权不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认）后，域里的对象不再算选中：
-    状态不刷，会议事实也不记（记事实本身按 scope 判权，挡在来源选择这一层）。"""
+@pytest.mark.parametrize("by", ["domain", "named"])
+def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there(world, tmp_path, by):
+    """P7：来源选择不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认）后，域里的对象不再算选中，
+    按域选的和点名选的一样（#55）：状态不刷，会议事实也不记（记事实本身按 scope 判权，挡在来源选择这一层）。"""
     eo, company = world.ids["domains"]["eo"], world.ids["domains"]["company"]
-    grant = _configure(world, tmp_path, choice=_choice(target_domain_ids=[eo]))
+    targets = {"target_domain_ids": [eo]} if by == "domain" else {"target_task_ids": [world.made["T_prog"]]}
+    grant = _configure(world, tmp_path, choice=_choice(**targets))
 
     def owner(sql, *args):
         with control._connect() as conn:
@@ -238,11 +240,38 @@ def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain
         before = world.w.read(world.made["T_prog"])["records"]["latest_state"]
         events = _event_ids(world, world.made["T_prog"])
         imported = _service_import(world, grant, world.made["T_prog"], "service-domain-after-revocation", "Synthetic write after revocation.")
-        assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
-        assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
         assert _event_ids(world, world.made["T_prog"]) == events
+        assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
+        assert "target_ref" in imported["pending"]["missing_fields"]
+        assert not [c for c in imported["pending"]["candidates"] if world.made["T_prog"] in c["target_ref"]]
     finally:
         owner("UPDATE gov_role_assignments SET active=true WHERE scope_id=%s AND assignment_id = ANY(%s)",
               world.ids["scope_id"], [row["assignment_id"] for row in held])
         owner("UPDATE gov_role_assignments SET active=false WHERE scope_id=%s AND assignment_id=%s",
               world.ids["scope_id"], kept[0]["assignment_id"])
+
+
+def test_a_domain_policy_without_the_service_role_stops_its_meeting_facts(world, tmp_path):
+    """#56：服务能记什么按目标所在域此刻的激活策略判。域策略不再给 AGENT 记事实，点名选中的 Task 也记不进，角色不写在代码里。"""
+    eo, task = world.ids["domains"]["eo"], world.made["T_prog"]
+    grant = _configure(world, tmp_path)
+    with control._connect() as conn:
+        control._begin(conn, world.ids["scope_id"])
+        current = conn.execute("""SELECT content FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s
+            ORDER BY policy_seq DESC LIMIT 1""", (world.ids["scope_id"], eo)).fetchone()["content"]
+
+    def install(content):
+        path = tmp_path / "activation.json"
+        path.write_text(json.dumps(content))
+        _run(control.install_activation_policy, scope_id=world.ids["scope_id"], domain_id=eo, content_json=str(path))
+
+    roles = current["action_roles"]
+    install({**current, "action_roles": {**roles, "world_record_event": [r for r in roles["world_record_event"] if r != "AGENT"]}})
+    try:
+        events = _event_ids(world, task)
+        imported = _service_import(world, grant, task, "service-policy-without-agent", "Synthetic write without the policy role.")
+        assert _event_ids(world, task) == events
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "FORBIDDEN"), imported
+    finally:
+        install(current)

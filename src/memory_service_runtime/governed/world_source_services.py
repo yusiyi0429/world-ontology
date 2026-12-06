@@ -81,6 +81,10 @@ def assert_service_action(conn, ctx, action):
 
     if not target_in_choice(conn, ctx, selected["payload"]["choice"], target_id):
         raise GovernedError("SOURCE_SERVICE_RESTRICTED", "The source target is outside the configured scope.", status=403)
+    # 服务能做哪个动作按目标所在域此刻的激活策略判（#56）：记事实本身按 scope 判权，这里补上域策略的 action_roles。
+    domain = conn.execute("SELECT domain_id::text AS domain_id FROM gov_objects WHERE scope_id=%s AND object_id=%s::uuid",
+                          (ctx.scope_id, target_id)).fetchone()
+    db.authorize_domain(conn, ctx, domain["domain_id"], action.action_type)
 
     if action.action_type == "world_record_event":
         params = action.params.model_dump(mode="json", exclude_none=True)

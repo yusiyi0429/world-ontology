@@ -250,3 +250,28 @@ def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there(world, tm
               world.ids["scope_id"], [row["assignment_id"] for row in held])
         owner("UPDATE gov_role_assignments SET active=false WHERE scope_id=%s AND assignment_id=%s",
               world.ids["scope_id"], kept[0]["assignment_id"])
+
+
+def test_a_domain_policy_without_the_service_role_stops_its_meeting_facts(world, tmp_path):
+    """#56：服务能记什么按目标所在域此刻的激活策略判。域策略不再给 AGENT 记事实，点名选中的 Task 也记不进，角色不写在代码里。"""
+    eo, task = world.ids["domains"]["eo"], world.made["T_prog"]
+    grant = _configure(world, tmp_path)
+    with control._connect() as conn:
+        control._begin(conn, world.ids["scope_id"])
+        current = conn.execute("""SELECT content FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s
+            ORDER BY policy_seq DESC LIMIT 1""", (world.ids["scope_id"], eo)).fetchone()["content"]
+
+    def install(content):
+        path = tmp_path / "activation.json"
+        path.write_text(json.dumps(content))
+        _run(control.install_activation_policy, scope_id=world.ids["scope_id"], domain_id=eo, content_json=str(path))
+
+    roles = current["action_roles"]
+    install({**current, "action_roles": {**roles, "world_record_event": [r for r in roles["world_record_event"] if r != "AGENT"]}})
+    try:
+        events = _event_ids(world, task)
+        imported = _service_import(world, grant, task, "service-policy-without-agent", "Synthetic write without the policy role.")
+        assert _event_ids(world, task) == events
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "FORBIDDEN"), imported
+    finally:
+        install(current)

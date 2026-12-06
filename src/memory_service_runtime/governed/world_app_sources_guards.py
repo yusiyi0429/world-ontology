@@ -31,15 +31,19 @@ def assert_selection_current(conn, ctx, selection_id, selection_version):
 
 def target_in_choice(conn, ctx, choice, object_id):
     """choice 是存下的选择（JSON）。逐个点名的照旧；按域选的，在本事务里查目标此刻所在的域，新建的对象自动算进、
-    挪出的不算（#22）。只认 Task、Mission，与点名清单能选的类型一样；能不能写仍由动作本身按当前权限判。"""
+    挪出的不算（#22）。只认 Task、Mission，与点名清单能选的类型一样。按域放行还要调用者此刻在那个域有生效指派
+    （P7）：记会议事实按 scope 判权，不加这一条，在域里被撤了角色的服务照样能记，也能拿已知 id 探出域里有什么。"""
     if object_id in [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]:
         return True
     domains = choice.get("target_domain_ids", [])
     if not domains or object_id is None:
         return False
-    row = conn.execute("""SELECT domain_id::text AS domain_id FROM gov_objects
-        WHERE scope_id=%s AND object_id=%s::uuid AND object_type IN ('Task','Mission')""",
-        (ctx.scope_id, object_id)).fetchone()
+    row = conn.execute("""SELECT o.domain_id::text AS domain_id FROM gov_objects o
+        WHERE o.scope_id=%s AND o.object_id=%s::uuid AND o.object_type IN ('Task','Mission')
+          AND EXISTS (SELECT 1 FROM gov_role_assignments a
+                       WHERE a.scope_id=o.scope_id AND a.principal_id=%s AND a.domain_id=o.domain_id AND a.active
+                         AND a.valid_from<=clock_timestamp() AND (a.valid_to IS NULL OR a.valid_to>clock_timestamp()))""",
+        (ctx.scope_id, object_id, ctx.principal_id)).fetchone()
     return row is not None and row["domain_id"] in domains
 
 

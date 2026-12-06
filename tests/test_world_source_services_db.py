@@ -194,6 +194,22 @@ def test_a_domain_choice_covers_a_task_created_after_it_and_no_task_outside_the_
     assert (outside["status"], outside["pending"]["code"]) == ("pending", "target_unknown"), outside
 
 
+def _event_ids(world, object_id):
+    response = world.w.clients["ceo"].get(f"/v1/world/objects/{object_id}/events")
+    assert response.status_code == 200, response.text
+    return {event["event_id"] for event in response.json()["events"]}
+
+
+def test_a_domain_choice_does_not_cover_other_object_types_in_the_domain(world, tmp_path):
+    w, goal = world.w, world.made["P1"]
+    with db.transaction(_token(w, "ceo")) as (conn, ctx):
+        domain = str(conn.execute("SELECT domain_id FROM gov_objects WHERE scope_id=%s AND object_id=%s",
+                                  (ctx.scope_id, goal)).fetchone()["domain_id"])
+    grant = _configure(world, tmp_path, choice=_choice(target_domain_ids=[domain]))
+    imported = _service_import(world, grant, goal, "service-domain-other-type")
+    assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
+
+
 def test_configuration_names_only_domains_of_this_company(world, tmp_path):
     with pytest.raises(control.ControlError) as refused:
         _configure(world, tmp_path, choice=_choice(target_domain_ids=[str(uuid4())]))
@@ -201,7 +217,8 @@ def test_configuration_names_only_domains_of_this_company(world, tmp_path):
 
 
 def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain(world, tmp_path):
-    """P7：按域授权不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认），按域写入在提交时被拒。"""
+    """P7：按域授权不放大服务主体自己的权限。服务在域里的角色被撤（别处还有角色，凭证照样认）后，域里的对象不再算选中：
+    状态不刷，会议事实也不记（记事实本身按 scope 判权，挡在来源选择这一层）。"""
     eo, company = world.ids["domains"]["eo"], world.ids["domains"]["company"]
     grant = _configure(world, tmp_path, choice=_choice(target_domain_ids=[eo]))
 
@@ -219,9 +236,11 @@ def test_a_service_that_lost_its_role_in_the_domain_cannot_write_there_by_domain
           world.ids["scope_id"], [row["assignment_id"] for row in held])
     try:
         before = world.w.read(world.made["T_prog"])["records"]["latest_state"]
+        events = _event_ids(world, world.made["T_prog"])
         imported = _service_import(world, grant, world.made["T_prog"], "service-domain-after-revocation", "Synthetic write after revocation.")
-        assert (imported["status"], imported["pending"]["code"]) == ("pending", "FORBIDDEN"), imported
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "target_unknown"), imported
         assert world.w.read(world.made["T_prog"])["records"]["latest_state"] == before
+        assert _event_ids(world, world.made["T_prog"]) == events
     finally:
         owner("UPDATE gov_role_assignments SET active=true WHERE scope_id=%s AND assignment_id = ANY(%s)",
               world.ids["scope_id"], [row["assignment_id"] for row in held])

@@ -24,6 +24,8 @@ _CHOICE_ENDPOINT = "world_app_source_choices"
 
 
 def _selected_targets(conn, ctx, choice):
+    if choice.target_domain_ids:
+        raise GovernedError("INVALID_REQUEST", "Select Tasks or Missions by id; domain-wide targets are for approved source services only.", status=422)
     for kind, ids in (("Task", choice.target_task_ids), ("Mission", choice.target_mission_ids)):
         for object_id in ids:
             view = world_v03_readers.read_object(conn, ctx, str(object_id))

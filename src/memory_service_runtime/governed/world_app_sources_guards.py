@@ -29,6 +29,20 @@ def assert_selection_current(conn, ctx, selection_id, selection_version):
     return selected
 
 
+def target_in_choice(conn, ctx, choice, object_id):
+    """choice 是存下的选择（JSON）。逐个点名的照旧；按域选的，在本事务里查目标此刻所在的域，新建的对象自动算进、
+    挪出的不算（#22）。只认 Task、Mission，与点名清单能选的类型一样；能不能写仍由动作本身按当前权限判。"""
+    if object_id in [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]:
+        return True
+    domains = choice.get("target_domain_ids", [])
+    if not domains or object_id is None:
+        return False
+    row = conn.execute("""SELECT domain_id::text AS domain_id FROM gov_objects
+        WHERE scope_id=%s AND object_id=%s::uuid AND object_type IN ('Task','Mission')""",
+        (ctx.scope_id, object_id)).fetchone()
+    return row is not None and row["domain_id"] in domains
+
+
 def assert_source_history(choice, source_ready_at):
     if choice["version_scope"] != "authorized_increments":
         return

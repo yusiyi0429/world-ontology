@@ -1181,7 +1181,7 @@ def configure_source_service(conn: psycopg.Connection, args: argparse.Namespace)
     if (valid_until.utcoffset() is None or not conn.execute("SELECT %s::timestamptz>clock_timestamp() AS valid", (valid_until,)).fetchone()["valid"]
             or choice.source.adapter != "work-increment/0.1" or choice.read_evidence is None or choice.transfer_evidence is None
             or choice.version_scope == "authorized_increments" and choice.history is None
-            or not choice.target_task_ids and not choice.target_mission_ids):
+            or not choice.target_task_ids and not choice.target_mission_ids and not choice.target_domain_ids):
         _fail("INVALID_REQUEST", "Declare a bounded work-increment source, read/transfer evidence, actual history and targets, and a future expiry.")
     for person_id in {args.reviewer_id, args.maintainer_id}:
         person = conn.execute("""SELECT p.principal_id FROM gov_principals p
@@ -1198,6 +1198,9 @@ def configure_source_service(conn: psycopg.Connection, args: argparse.Namespace)
             if (target is None or target["object_type"] != kind or binding is None
                     or binding["protocol_id"] != "world" or binding["contract_version"] != "world/0.3"):
                 _fail("INVALID_REQUEST", "Each target must be an existing world0.3 Task or Mission of this company.")
+    for domain_id in choice.target_domain_ids:
+        if conn.execute("SELECT 1 FROM gov_domains WHERE scope_id=%s AND domain_id=%s", (args.scope_id, domain_id)).fetchone() is None:
+            _fail("INVALID_REQUEST", "Each target domain must be a domain of this company.")
     if not args.reason.strip():
         _fail("INVALID_REQUEST", "Retain the reason for this exact source service authorization.")
     previous_choice = conn.execute("""SELECT * FROM gov_world_app_source_selections

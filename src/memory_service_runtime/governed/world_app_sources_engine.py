@@ -12,7 +12,7 @@ from .models import ActionRequest
 from .task_quality import repair_fields
 from .task_writeback_models import PrepareChange, VerifyTaskChange
 from .world_app_tasks import TaskRequest, prepare_task
-from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person
+from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person, target_in_choice
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_app_requests_record import readback_record
@@ -71,6 +71,8 @@ def _placement(conn, ctx, current):
     candidates = []
     missing = [key for key in ("target_ref", "field_key", "quote", "occurred_at") if item.get(key) is None]
     selected_ids = [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]
+    if target not in selected_ids and target_in_choice(conn, ctx, choice, target):
+        selected_ids.append(target)
     for task_id in selected_ids:
         if target in selected_ids and task_id != target:
             continue
@@ -224,8 +226,8 @@ def receive_increment(selection_id, body, token, *, correction=None):
         for item in increment.items:
             if item.operation is not None and ctx.principal_type != "agent":
                 raise GovernedError("SOURCE_SERVICE_RESTRICTED", "Personal operation proposals require the bounded service intake.", status=403)
-            if item.operation is not None and item.target_ref is not None and parse_ref(item.target_ref)["object_id"] not in {
-                    str(value) for value in [*choice.target_task_ids, *choice.target_mission_ids]}:
+            if item.operation is not None and item.target_ref is not None and not target_in_choice(
+                    conn, ctx, selected["payload"]["choice"], parse_ref(item.target_ref)["object_id"]):
                 raise GovernedError("SOURCE_SERVICE_RESTRICTED", "The personal operation proposal targets an unapproved object.", status=403)
             if ctx.principal_type == "agent" and item.source_event_ref:
                 recorded = _event(conn, ctx, item.source_event_ref.removeprefix("event:"))
@@ -544,7 +546,7 @@ def process_import(import_id, token):
                            ("pending_contract_unverified", "会议来源格式及逐项确认尚未完成接入，保留固定契约核对。", "source_incomplete"))
             elif item.constraint == "upstream_blocked" or item.classification in {"suggestion", "question", "unknown"}:
                 problem = ("needs_decision", "建议、问题或未明分类需先明确，尚未作字段决定。", "needs_decision")
-            elif not item.target_ref or parse_ref(item.target_ref)["object_id"] not in {str(value) for value in [*choice.target_task_ids, *choice.target_mission_ids]}:
+            elif not item.target_ref or not target_in_choice(conn, ctx, selected["payload"]["choice"], parse_ref(item.target_ref)["object_id"]):
                 problem = ("target_unknown", "没有选择准确目标映射，不猜测创建或挂载。", "target_unknown")
             elif item.quote is None or item.occurred_at is None:
                 problem = ("source_incomplete", "缺少必要依据或真实事实时点，不能用处理时刻补作事实时间。", "source_incomplete")

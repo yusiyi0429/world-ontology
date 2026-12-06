@@ -25,6 +25,8 @@ _LEGACY = "legacy 与 Contract-A：db.object_row 按域的激活策略判读，�
 _SOURCES = "来源选择、导入、运行与提醒：按凭证摘要做属主 RLS（迁移 0045、0047 起），只是本人的（A5：不变）"
 _WORK = "工作项：按凭证摘要做属主 RLS（迁移 0045、0046），只是本人的（A5：不变）"
 _CLARK = "Clark GraphKnowledge 只读 façade：走 ADAPTER_AUTH，不读 world 治理表（A7）"
+_ALIASES = ("对象别名（#23，ADR-0034）：经 Reading.require_full 判，只给能 full 读对象的；"
+            "不收代读头，不在泄漏矩阵，formal 与看不见的读者由 test_world_object_aliases_db 测")
 UNCHANGED = {
     ("GET", "/v1/world/roster"): "名册：身份投影，不含业务内容（A5：不变）",
     ("GET", "/v1/whoami"): "调用者本人的身份与指派，不含业务内容",
@@ -45,6 +47,7 @@ UNCHANGED = {
     ("GET", "/v1/world-app/service-candidates"): "服务来源的待决候选：只列调用者本人负责的工作上的，他在那个域里持角色",
     ("GET", "/v1/world-app/work-items"): _WORK, ("GET", "/v1/world-app/work-items/{item_id}"): _WORK,
     ("GET", "/v1/world-app/work-items/{item_id}/result"): _WORK,
+    ("GET", "/v1/world-app/objects/{object_id}/aliases"): _ALIASES,
     **{("GET", path): _SOURCES for path in (
         "/v1/world-app/sources", "/v1/world-app/sources/imports", "/v1/world-app/sources/imports/{import_id}/impact",
         "/v1/world-app/sources/imports/{import_id}/result", "/v1/world-app/sources/{selection_id}",

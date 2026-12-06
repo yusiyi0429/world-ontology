@@ -81,7 +81,7 @@ layers = [
     : task_writeback_engine : world_app_receipt_mapping : world_app_source_timing \
     : world_app_tasks : world_app_sources_engine : world_app_source_corrections \
     : world_app_source_observability : world_app_source_pending \
-    : world_source_notification_worker : effects""",
+    : world_source_notification_worker : effects : world_object_aliases""",
     """protocol : readers \
     : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \

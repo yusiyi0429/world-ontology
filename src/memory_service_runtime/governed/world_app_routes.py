@@ -1,11 +1,13 @@
-"""HTTP routes of the personal dialogue adapter for Task changes; the adapter itself is world_app_tasks."""
+"""HTTP routes of the personal dialogue adapter for Task changes; the adapter itself is world_app_tasks.
+对象别名的读、改也挂在这里（#23，ADR-0034），逻辑在 world_object_aliases。"""
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
-from . import world_app_tasks as tasks
+from . import db, list_query, world_app_tasks as tasks, world_object_aliases as aliases
 from .routes import bearer
 from .task_writeback_models import PrepareChange
 from .world_app_tasks import TaskSubmission, TaskVerification
@@ -28,3 +30,16 @@ def submit_task(body: TaskSubmission, token: Annotated[str, Depends(bearer)]):
 @router.post("/task-changes/verify", response_model=AppTaskChangeVerification, response_model_exclude_unset=True)
 def verify_task(body: TaskVerification, token: Annotated[str, Depends(bearer)]):
     return tasks.verify_task(body, token)
+
+
+@router.get("/objects/{object_id}/aliases", response_model=aliases.ObjectAliases, response_model_exclude_unset=True)
+def read_object_aliases(object_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
+    list_query.strict_query(request.query_params, set())
+    with db.transaction(token) as (conn, ctx):
+        return aliases.read(conn, ctx, str(object_id))
+
+
+@router.put("/objects/{object_id}/aliases", response_model=aliases.ObjectAliases, response_model_exclude_unset=True)
+def write_object_aliases(object_id: UUID, body: aliases.AliasesWrite, token: Annotated[str, Depends(bearer)]):
+    with db.transaction(token) as (conn, ctx):
+        return aliases.write(conn, ctx, str(object_id), body)

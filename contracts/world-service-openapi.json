@@ -677,6 +677,31 @@
         "title": "AdjustmentPayload",
         "type": "object"
       },
+      "AliasesWrite": {
+        "additionalProperties": false,
+        "description": "一次改动给出完整的新清单（可以是空的，表示清空）；expected_version 是调用者读到的当前版本，还没有别名时是 0。",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aliases",
+          "expected_version"
+        ],
+        "title": "AliasesWrite",
+        "type": "object"
+      },
       "AppComponentChangeCard": {
         "additionalProperties": false,
         "properties": {
@@ -1642,6 +1667,99 @@
           "company_name"
         ],
         "title": "CallerScope",
+        "type": "object"
+      },
+      "Candidate": {
+        "additionalProperties": false,
+        "properties": {
+          "match": {
+            "enum": [
+              "exact",
+              "similar"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "matched_on": {
+            "enum": [
+              "title",
+              "alias"
+            ],
+            "title": "Matched On",
+            "type": "string"
+          },
+          "matched_text": {
+            "title": "Matched Text",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "Task",
+              "Mission"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "type",
+          "title",
+          "match",
+          "matched_on",
+          "matched_text",
+          "score"
+        ],
+        "title": "Candidate",
+        "type": "object"
+      },
+      "Candidates": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "selection_id": {
+            "title": "Selection Id",
+            "type": "string"
+          },
+          "selection_version": {
+            "title": "Selection Version",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "selection_id",
+          "selection_version",
+          "name",
+          "candidates",
+          "truncated"
+        ],
+        "title": "Candidates",
         "type": "object"
       },
       "CharacterBudgetGap": {
@@ -5907,6 +6025,57 @@
           "provenance"
         ],
         "title": "NarrativeResponse",
+        "type": "object"
+      },
+      "ObjectAliases": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "version",
+          "aliases",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "ObjectAliases",
         "type": "object"
       },
       "ObjectBusinessState": {
@@ -25817,6 +25986,132 @@
         ]
       }
     },
+    "/v1/world-app/objects/{object_id}/aliases": {
+      "get": {
+        "operationId": "read_object_aliases_v1_world_app_objects__object_id__aliases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Object Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectAliases"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Object Aliases",
+        "tags": [
+          "world-app-0.1"
+        ]
+      },
+      "put": {
+        "operationId": "write_object_aliases_v1_world_app_objects__object_id__aliases_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Object Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AliasesWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectAliases"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Object Aliases",
+        "tags": [
+          "world-app-0.1"
+        ]
+      }
+    },
     "/v1/world-app/personal-actions": {
       "get": {
         "operationId": "supported_actions_v1_world_app_personal_actions_get",
@@ -27819,6 +28114,89 @@
         ]
       }
     },
+    "/v1/world-app/sources/{selection_id}/candidates": {
+      "get": {
+        "description": "所选 Task、Mission 里按标题与别名找候选，全部返回、不替调用者挑（#23，ADR-0034）。",
+        "operationId": "read_source_candidates_v1_world_app_sources__selection_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "selection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Selection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Candidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Source Candidates",
+        "tags": [
+          "world-app-sources-0.1"
+        ]
+      }
+    },
     "/v1/world-app/sources/{selection_id}/imports": {
       "post": {
         "operationId": "import_increment_v1_world_app_sources__selection_id__imports_post",
@@ -29092,6 +29470,79 @@
         "summary": "Submit Item",
         "tags": [
           "world-app-work-items-0.1"
+        ]
+      }
+    },
+    "/v1/world-service/sources/candidates": {
+      "get": {
+        "description": "本服务的来源选择里按标题与别名找候选（#23，ADR-0034）：按域选的，只认服务此刻在那个域有生效指派的。",
+        "operationId": "candidates_v1_world_service_sources_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Candidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Candidates",
+        "tags": [
+          "world-service-sources-0.1"
         ]
       }
     },

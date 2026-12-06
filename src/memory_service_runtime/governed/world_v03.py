@@ -79,6 +79,7 @@ from . import world_v03_lifecycle as world_lifecycle
 from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
+from .models import ActionRequest
 from .service import ActionExecution
 from .world_common import holds_role
 from .world_v03_readers import (ERAS, cited, confirmed_company_review, delegations_in_force, head_and_binding,
@@ -105,6 +106,19 @@ def execution(conn: Any, ctx: Any, request: Any) -> "WorldExecution":
     if request.action_type not in models.ACTION_PARAMS:
         _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", f"{request.action_type} is not a world/0.3 action.", 409)
     return WorldExecution(conn, ctx, request)
+
+
+def check_activity_reviser(conn: Any, ctx: Any, head: dict[str, Any]) -> None:
+    """只判不写：调用者此刻能不能直接修订这个对象的活动属性（对象别名的改动权，#23，ADR-0034）。判法是一次只改活动属性的
+    修订（空补丁）在 authorize_target 里走的那几步：open_target、reviser、check_revisable；不出动作、不写回执。"""
+    probe = WorldExecution(conn, ctx, ActionRequest.model_validate({
+        "action_type": "world_revise_object", "contract_version": models.CONTRACT_VERSION, "expected_versions": [],
+        "target": {"object_id": head["object_id"], "revision_id": head["latest_revision_id"],
+                   "expected_version": head["object_version"]},
+        "idempotency_key": "object-alias-reviser-probe", "reason": "object aliases (#23)", "params": {"payload": {}}}))
+    probe.open_target()
+    probe.reviser(probe.target["object_type"])
+    probe.check_revisable(probe.target["object_type"])
 
 
 class WorldExecution(ActionExecution):
@@ -197,13 +211,7 @@ class WorldExecution(ActionExecution):
         """修订与建关系（契约第 6、9、12 节）：目标须是本 scope 的 world 对象（否则 404），按激活策略判权，
         不在 Agent 面上的动作 Agent 不能做，再过目标动作闸门；然后校验补丁与写入声明，再判调用者能不能改（建关系
         同 0.1；修订按块类别，见 reviser），修订有门对象时最后按生命周期判修订规则（见 check_revisable）。"""
-        self.target, _ = head_and_binding(self.conn, self.ctx, self.request.target.object_id)
-        self.domain_id = self.target["domain_id"]
-        self.action_assignments = db.authorize_domain(self.conn, self.ctx, self.domain_id, self.kind)
-        if self.ctx.principal_type != "human" and self.kind not in world_registry.registry()["agent_face"]["writes"]:
-            _fail("FORBIDDEN", "This action is not on the Agent face.")
-        self.protocol_context = protocol.gate_target_action(
-            self.conn, self.ctx.scope_id, self.target["object_id"], self.kind, self.request.contract_version)
+        self.open_target()
         object_type = self.target["object_type"]
         latest = self.target_revision_row()
         self.next_version = latest["object_version"] + 1
@@ -228,6 +236,16 @@ class WorldExecution(ActionExecution):
         self.declaration = self.pinned_declaration()
         if self.kind == "world_revise_object":
             self.check_external_refs(self.target["object_id"])
+
+    def open_target(self) -> None:
+        """修订与建关系的目标、激活策略、Agent 面与目标动作闸门（check_activity_reviser 也走这里）。"""
+        self.target, _ = head_and_binding(self.conn, self.ctx, self.request.target.object_id)
+        self.domain_id = self.target["domain_id"]
+        self.action_assignments = db.authorize_domain(self.conn, self.ctx, self.domain_id, self.kind)
+        if self.ctx.principal_type != "human" and self.kind not in world_registry.registry()["agent_face"]["writes"]:
+            _fail("FORBIDDEN", "This action is not on the Agent face.")
+        self.protocol_context = protocol.gate_target_action(
+            self.conn, self.ctx.scope_id, self.target["object_id"], self.kind, self.request.contract_version)
 
     def reviser(self, object_type: str) -> dict[str, Any]:
         """谁能直接修订（契约第 3.2、12 节）：该对象或其主干上某一级的责任人（同 0.1）；有门对象只改活动块与活动

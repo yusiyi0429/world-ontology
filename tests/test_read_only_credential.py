@@ -51,7 +51,8 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",
            "/v1/world-app/source-notifications/bindings/prepare", "/v1/world-app/source-notifications/bindings",
            "/v1/world-app/source-notifications/bindings/revoke", "/v1/world-app/source-notifications/selections/{selection_id}/enable",
            "/v1/world-app/source-notifications/selections/{selection_id}/disable", "/v1/world-app/source-notifications/selections/{selection_id}/evaluate",
-           "/v1/world-app/source-notifications/selections/{selection_id}/retry"}
+           "/v1/world-app/source-notifications/selections/{selection_id}/retry",
+           "/v1/world-app/objects/{object_id}/aliases"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/world/company-context",
            "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}
@@ -105,6 +106,12 @@ def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "READ_ONLY_CREDENTIAL" and "read-only" in response.json()["error"]["message"]
     assert calls == []  # 没重放、没判权、没碰对象存储
+
+
+def test_a_read_only_credential_is_refused_before_the_alias_write_reads_the_object(api, calls):
+    response = api.put(f"/v1/world-app/objects/{uuid4()}/aliases", json={"aliases": ["简称"], "expected_version": 0})
+    assert (response.status_code, response.json()["error"]["code"]) == (403, "READ_ONLY_CREDENTIAL")
+    assert calls == []  # 没走到读隔离判级
 
 
 @pytest.mark.parametrize("path, body, handler", [

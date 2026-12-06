@@ -15,6 +15,20 @@ def test_empty_mission_selection_preserves_existing_source_request_digest():
               "audience": "current_scope_members", "read_evidence": None, "transfer_evidence": None}
     assert SourceChoice.model_validate(legacy).model_dump(mode="json") == legacy
     assert SourceChoice.model_validate({**legacy, "target_mission_ids": []}).model_dump(mode="json") == legacy
+    assert SourceChoice.model_validate({**legacy, "target_domain_ids": []}).model_dump(mode="json") == legacy
+
+
+def test_domain_targets_are_kept_listed_once_and_left_out_of_the_public_schema():
+    from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, SourceChoice
+
+    domain = "40000000-0000-4000-8000-000000000001"
+    choice = {"source": {"adapter": "work-increment/0.1", "source_id": "svc", "locator": "meeting:svc", "instance": None},
+              "version_scope": "selected_snapshot", "selected_snapshot": "v1", "target_task_ids": [],
+              "target_domain_ids": [domain], "audience": "current_scope_members", "read_evidence": None, "transfer_evidence": None}
+    assert SourceChoice.model_validate(choice).model_dump(mode="json")["target_domain_ids"] == [domain]
+    with pytest.raises(ValueError):
+        SourceChoice.model_validate({**choice, "target_domain_ids": [domain, domain]})
+    assert "target_domain_ids" not in json.dumps(PrepareSourceChoice.model_json_schema())
 
 
 def _chat_handoff():

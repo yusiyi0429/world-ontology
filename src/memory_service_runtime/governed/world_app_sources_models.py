@@ -8,6 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_serializer, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from world_mcp.source_logging import IDENTIFIER_PATTERN
 
 from . import canon
@@ -151,6 +152,9 @@ class SourceChoice(SourceModel):
     selected_snapshot: Identifier | None = None
     target_task_ids: list[UUID] = Field(default_factory=list, max_length=50)
     target_mission_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    # 按责任单元授权（#22）：提交时目标此刻所在的域在这里就算选中，不展开成对象 id。只有控制面配的来源服务用，
+    # 本人的来源选择拒收，所以不进公开 schema。
+    target_domain_ids: SkipJsonSchema[list[UUID]] = Field(default_factory=list, max_length=50)
     audience: Literal["current_scope_members"]
     read_evidence: PermissionEvidence | None = None
     transfer_evidence: PermissionEvidence | None = None
@@ -163,6 +167,8 @@ class SourceChoice(SourceModel):
             result.pop("history", None)
         if not self.target_mission_ids:
             result.pop("target_mission_ids", None)
+        if not self.target_domain_ids:
+            result.pop("target_domain_ids", None)
         return result
 
     @model_validator(mode="after")
@@ -173,6 +179,8 @@ class SourceChoice(SourceModel):
             raise ValueError("Each selected Task is listed once.")
         if len(set(self.target_mission_ids)) != len(self.target_mission_ids):
             raise ValueError("Each selected Mission is listed once.")
+        if len(set(self.target_domain_ids)) != len(self.target_domain_ids):
+            raise ValueError("Each selected domain is listed once.")
         return self
 
 

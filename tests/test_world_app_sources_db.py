@@ -88,6 +88,22 @@ def _select_mission(client, mission):
     return selected.json()["selection"]
 
 
+def test_a_person_cannot_select_targets_by_domain(world):
+    """按域授权只给控制面批准的来源服务（#22）；本人的选择照旧逐个点名，预览和提交两条路都拒。"""
+    from memory_service_runtime.governed import canon
+
+    client, eo = world.w.clients["ic"], world.ids["domains"]["eo"]
+    widened = {**_choice(world.made["T_assigned"]), "target_domain_ids": [eo]}
+    refused = client.post("/v1/world-app/sources/prepare", json={"choice": widened})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (422, "INVALID_REQUEST")
+    preview = client.post("/v1/world-app/sources/prepare", json={"choice": _choice(world.made["T_assigned"])})
+    request = {**preview.json()["request"], "choice": {**preview.json()["request"]["choice"], "target_domain_ids": [eo]}}
+    request["digest"] = canon.digest({key: value for key, value in request.items() if key != "digest"})
+    submitted = client.post("/v1/world-app/sources", json=_confirm(request))
+    assert (submitted.status_code, submitted.json()["error"]["code"]) == (422, "INVALID_REQUEST")
+    assert client.get("/v1/world-app/sources").json()["items"] == []
+
+
 def test_source_read_transfer_and_business_decisions_are_separate_and_selection_is_person_bound(world):
     client, task = world.w.clients["ic"], world.made["T_assigned"]
     choice = _choice(task)

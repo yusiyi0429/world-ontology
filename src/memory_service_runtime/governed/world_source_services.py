@@ -77,10 +77,10 @@ def assert_service_action(conn, ctx, action):
     selected = sources.selection(conn, ctx, current["selection_id"], current["selection_version"])
     item = current["payload"]["item"]
     target_id = parse_ref(item["target_ref"])["object_id"]
-    choice = selected["payload"]["choice"]
-    if target_id not in [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]:
+    from .world_app_sources_guards import assert_managed_record_source, assert_managed_task_source, target_in_choice
+
+    if not target_in_choice(conn, ctx, selected["payload"]["choice"], target_id):
         raise GovernedError("SOURCE_SERVICE_RESTRICTED", "The source target is outside the configured scope.", status=403)
-    from .world_app_sources_guards import assert_managed_record_source, assert_managed_task_source
 
     if action.action_type == "world_record_event":
         params = action.params.model_dump(mode="json", exclude_none=True)

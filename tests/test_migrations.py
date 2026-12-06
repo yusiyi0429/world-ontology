@@ -105,6 +105,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0072_login_enrollments.sql",
             "0073_external_login.sql",
             "0074_world_search_text.sql",
+            "0075_world_object_aliases.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -165,6 +166,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_world_context_pack_index",
             "gov_world_context_pack_purges",
             "gov_login_enrollments",
+            "gov_world_object_aliases",
         } <= tables
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:

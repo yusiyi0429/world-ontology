@@ -55,13 +55,13 @@ def _select(world, who: str, **targets) -> dict:
     return selected.json()["selection"]
 
 
-def _configure_courier(world, tmp_path_factory) -> None:
+def _configure_courier(world, tmp_path_factory, expected_version: int = 0, **targets) -> None:
     path = tmp_path_factory.mktemp("courier") / "choice.json"
-    path.write_text(json.dumps({**_choice(target_domain_ids=[world.domain["ua"]]),
+    path.write_text(json.dumps({**_choice(**(targets or {"target_domain_ids": [world.domain["ua"]]})),
                                 "read_evidence": {"kind": "provider_grant", "reference": "test:source-read"},
                                 "transfer_evidence": {"kind": "source_owner_approval", "reference": "test:source-transfer"}}),
                     encoding="utf-8")
-    _cmd(control.configure_source_service, scope_id=world.scope, principal_id=world.pid["courier"], expected_version=0,
+    _cmd(control.configure_source_service, scope_id=world.scope, principal_id=world.pid["courier"], expected_version=expected_version,
          choice_json=str(path), valid_until=_now(days=1), reviewer_id=world.pid["a_dri"], maintainer_id=world.pid["ceo"])
 
 
@@ -273,6 +273,17 @@ def test_a_domain_wide_service_finds_only_objects_in_its_domains_where_it_still_
         assert _serviced(world, "代号甲")["candidates"] == []
         assert _serviced(world, "合成 Task ua")["candidates"] == []
     assert _hits(world, _serviced(world, "代号甲")) == [("ua.task", "exact", "alias", "代号甲")]
+
+
+def test_a_service_finds_a_named_task_only_while_it_holds_a_role_in_that_domain(world, tmp_path_factory):
+    """#55：服务点名的 Task 与按域选的一样，要服务此刻在 Task 所在域有生效指派（同 target_in_choice）。"""
+    _configure_courier(world, tmp_path_factory, 1, target_task_ids=[world.made["ua.task"]])
+    try:
+        assert _hits(world, _serviced(world, "代号甲")) == [("ua.task", "exact", "alias", "代号甲")]
+        with _revoked(world, "courier", "ua"):  # 还在 ub 持 AGENT，凭证照样认
+            assert _serviced(world, "代号甲")["candidates"] == []
+    finally:
+        _configure_courier(world, tmp_path_factory, 2)
 
 
 def test_a_person_cannot_use_the_service_entry_and_a_service_cannot_use_the_personal_one(world):

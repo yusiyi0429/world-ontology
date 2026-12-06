@@ -18,7 +18,7 @@ world 0.3 已锁版（docs/world-v03-freeze-checkpoint.md）：登记、profile�
 3. **谁能改：此刻能经 `world_revise_object` 直接修订这个对象活动属性的人。** 不另写一遍判权：`world_v03.check_activity_reviser` 拿一次空补丁走修订的那几步（目标与激活策略、Agent 面、目标动作闸门、`reviser`、`check_revisable`），只判不写。另加两条：这一版只认人，Agent 一律 FORBIDDEN（修订规则本来允许有门对象所在域的 AGENT 改活动属性）；有生命周期的对象到了终态（已关闭、已取消）不改，INVALID_STATE。后一条对 Task 比修订严：Task 没有门，修订规则允许终态的 Task 照改。只认绑在 0.3 的对象。
 4. **不是正式内容，只给能 full 读的人。** 读、改都要能 full 读这个对象（ADR-0029），否则 404，与不存在不可区分。formal 级的读者看不到别名，也不能按别名匹配。
 5. **找候选**：`GET /v1/world-app/sources/{selection_id}/candidates?name=&limit=`（本人），`GET /v1/world-service/sources/candidates?name=&limit=`（来源服务，按它当前的选择）。
-   - 池：选择点名的 Task、Mission，加上按域选的域里此刻的 Task、Mission，调用者此刻在那个域有生效指派才算（同 `target_in_choice`），再与读隔离取交集。标题取调用者能读的那一修订（同列对象）。
+   - 池：选择点名的 Task、Mission，加上按域选的域里此刻的 Task、Mission；服务两种都要此刻在对象所在域有生效指派，本人点名的不查（同 `target_in_choice`，#55），再与读隔离取交集。标题取调用者能读的那一修订（同列对象）。
    - 匹配：先精确（标题或别名，比规范化后的文字），再相近：`word_similarity(名字, 标题或别名)` 不低于 `SIMILAR_THRESHOLD`。一个对象一条，带最好的依据。精确在前，分数高的在前，再按对象 id。全部返回，超过 `limit` 的截掉并标 `truncated`，不替调用者挑。
    - 撤销的选择 403 `SOURCE_AUTHORIZATION_CHANGED`。
 

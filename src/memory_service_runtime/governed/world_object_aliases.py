@@ -141,8 +141,9 @@ def write(conn: Any, ctx: Any, object_id: str, body: AliasesWrite) -> dict[str, 
     return db.jsonable(row)
 
 
-# 候选池：选择点名的 Task、Mission，加上按域选的域里此刻的 Task、Mission——调用者此刻在那个域有生效指派才算
-# （同 world_app_sources_guards.target_in_choice，这里按集合查）；再与读隔离取交集。别名只给能 full 读的行。
+# 候选池：选择点名的 Task、Mission，加上按域选的域里此刻的 Task、Mission；服务（agent）两种都要此刻在对象所在域有生效
+# 指派，本人点名的不查（同 world_app_sources_guards.target_in_choice，#55，这里按集合查）。再与读隔离取交集。别名只给能
+# full 读的行。
 _POOL = """SELECT o.object_id, o.object_type, o.domain_id, r.object_version AS version, r.revision_id,
                   r.payload->>'title' AS title, r.payload->'external_refs' AS external_refs, a.aliases
              FROM gov_objects o
@@ -155,8 +156,8 @@ _POOL = """SELECT o.object_id, o.object_type, o.domain_id, r.object_version AS v
                                  ORDER BY x.version DESC LIMIT 1) a ON {full}
             WHERE o.scope_id=%s AND b.protocol_id='world' AND b.contract_version=%s
               AND o.object_type IN ('Task','Mission')
-              AND (o.object_id = ANY(%s::uuid[])
-                   OR (o.domain_id = ANY(%s::uuid[])
+              AND ((%s AND o.object_id = ANY(%s::uuid[]))
+                   OR ((o.object_id = ANY(%s::uuid[]) OR o.domain_id = ANY(%s::uuid[]))
                        AND EXISTS (SELECT 1 FROM gov_role_assignments g
                                     WHERE g.scope_id=o.scope_id AND g.principal_id=%s AND g.domain_id=o.domain_id
                                       AND g.active AND g.valid_from<=clock_timestamp()
@@ -175,8 +176,8 @@ def candidates(conn: Any, ctx: Any, selected: dict[str, Any], name: str, limit: 
     with world_read_policy.reading(conn, ctx, _SURFACE) as reading:
         visible = reading.objects_condition("o") or ("TRUE", [])
         full = reading.objects_condition("o", full_only=True) or ("TRUE", [])  # 没有读策略与 shadow 时都是 full
-        params = [*full[1], ctx.scope_id, CONTRACT_VERSION, named, choice.get("target_domain_ids", []),
-                  ctx.principal_id, *visible[1]]
+        params = [*full[1], ctx.scope_id, CONTRACT_VERSION, ctx.principal_type != "agent", named, named,
+                  choice.get("target_domain_ids", []), ctx.principal_id, *visible[1]]
         rows = reading.listed([db.jsonable(row) for row in conn.execute(
             _POOL.format(full=full[0], visible=visible[0]), params, prepare=False).fetchall()])
     texts = {(row["object_id"], on, text) for row in rows

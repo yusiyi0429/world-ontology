@@ -41,7 +41,7 @@ Nexus 复用现有 `WorldReader`、会议模型与材料复核，不另设分析
 | `POST .../{id}/retry` | 按原版本恢复中断的原事项 |
 | `POST .../{id}/correct` | 校验同源原结论、原版本与更正依据，追加更正及必要普通状态 |
 
-**按名字找候选（#23，[ADR-0034](adr/0034-object-aliases-outside-contract.md)）。** 会议里用简称、旧名或代号提到的工作，本人用 `GET /v1/world-app/sources/{selection_id}/candidates?name=&limit=`，服务用上表的 candidates，在选择授权的 Task、Mission 里找：先精确（标题或别名），再按 `pg_trgm` 相近，每个对象一条，带 `match`（exact、similar）、`matched_on`（title、alias）、`matched_text` 与 `score`；多个候选全部返回，由调用方挑。按域选的只认服务此刻在那个域有生效指派的对象，撤销的选择答 403 `SOURCE_AUTHORIZATION_CHANGED`。别名由此刻能直接修订对象活动属性的人用 `PUT /v1/world-app/objects/{object_id}/aliases`（`{aliases, expected_version}`）整份改，`GET` 同一路径读；只有能 full 读对象的人看得到、按别名匹配得到，Agent 不能改。
+**按名字找候选（#23，[ADR-0034](adr/0034-object-aliases-outside-contract.md)）。** 会议里用简称、旧名或代号提到的工作，本人用 `GET /v1/world-app/sources/{selection_id}/candidates?name=&limit=`，服务用上表的 candidates，在选择授权的 Task、Mission 里找：先精确（标题或别名），再按 `pg_trgm` 相近，每个对象一条，带 `match`（exact、similar）、`matched_on`（title、alias）、`matched_text` 与 `score`；多个候选全部返回，由调用方挑。服务点名的和按域选的都只认它此刻在对象所在域有生效指派的（#55），撤销的选择答 403 `SOURCE_AUTHORIZATION_CHANGED`。别名由此刻能直接修订对象活动属性的人用 `PUT /v1/world-app/objects/{object_id}/aliases`（`{aliases, expected_version}`）整份改，`GET` 同一路径读；只有能 full 读对象的人看得到、按别名匹配得到，Agent 不能改。
 
 专用入口在服务器内部建立有限处理上下文，每个事务重新核当前授权。通用动作、Task 写回和个人入口不能借同一凭据绕行；核心提交在幂等重放前核对已持久化的准确来源命令。普通状态只允许已有映射位置；承诺、指派、正式完成和任意正文修改不在服务能力内。
 

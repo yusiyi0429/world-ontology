@@ -31,9 +31,12 @@ def assert_selection_current(conn, ctx, selection_id, selection_version):
 
 def target_in_choice(conn, ctx, choice, object_id):
     """choice 是存下的选择（JSON）。点名的看 id；按域选的，在本事务里查目标此刻所在的域，新建的对象自动算进、
-    挪出的不算（#22）。只认 Task、Mission，与点名清单能选的类型一样。两种都还要调用者此刻在目标所在域有生效指派
-    （P7，点名的见 #55）：记会议事实按 scope 判权，不加这一条，在域里被撤了角色的服务照样能记，也能拿已知 id 探出域里有什么。"""
+    挪出的不算（#22）。只认 Task、Mission，与点名清单能选的类型一样。服务两种都还要此刻在目标所在域有生效指派
+    （P7，点名的见 #55）：记会议事实按 scope 判权，不加这一条，在域里被撤了角色的服务照样能记，也能拿已知 id 探出域里有什么。
+    本人只能点名，按契约记事实按 scope 判权，不加这一条。"""
     named = object_id in [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]
+    if named and ctx.principal_type != "agent":
+        return True
     domains = choice.get("target_domain_ids", [])
     if object_id is None or not (named or domains):
         return False

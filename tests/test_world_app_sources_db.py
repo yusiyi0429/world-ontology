@@ -787,3 +787,37 @@ def test_mission_source_revocation_before_recording_prevents_the_actual_fact_wri
     assert imported["status"] == "pending" and imported["pending"]["code"] == "SOURCE_AUTHORIZATION_CHANGED"
     assert imported.get("source_receipt") is None
     assert client.get(f"/v1/world/objects/{mission}/events").json()["events"] == before
+
+
+def test_a_person_named_target_does_not_depend_on_a_role_in_its_domain(world):
+    """#55 只收紧来源服务：本人点名的目标不因本人在目标域没有指派而变成「不在选择里」，记事实仍按 scope 判权；
+    刷状态照旧按域判，没有指派就停在 FORBIDDEN，不是 target_unknown。"""
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    eo, company = world.ids["domains"]["eo"], world.ids["domains"]["company"]
+    selected = _select(client, task)
+
+    def owner(sql, *args):
+        with control._connect() as conn:
+            control._begin(conn, world.ids["scope_id"])
+            cursor = conn.execute(sql, args)
+            return cursor.fetchall() if cursor.description else None
+
+    held = owner("""SELECT assignment_id FROM gov_role_assignments WHERE scope_id=%s AND principal_id=%s
+        AND domain_id=%s AND active""", world.ids["scope_id"], world.pid["ic"], eo)
+    kept = owner("""INSERT INTO gov_role_assignments (scope_id,principal_id,domain_id,role) VALUES (%s,%s,%s,'IC')
+        RETURNING assignment_id""", world.ids["scope_id"], world.pid["ic"], company)
+    owner("UPDATE gov_role_assignments SET active=false WHERE scope_id=%s AND assignment_id = ANY(%s)",
+          world.ids["scope_id"], [row["assignment_id"] for row in held])
+    try:
+        before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+        result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports",
+                             json=_increment(w, task, item_id="person-without-domain-role"))
+        assert result.status_code == 200, f"HTTP {result.status_code}"
+        imported = result.json()["imports"][0]
+        assert (imported["status"], imported["pending"]["code"]) == ("pending", "FORBIDDEN"), imported
+        assert len(client.get(f"/v1/world/objects/{task}/events").json()["events"]) == len(before) + 1
+    finally:
+        owner("UPDATE gov_role_assignments SET active=true WHERE scope_id=%s AND assignment_id = ANY(%s)",
+              world.ids["scope_id"], [row["assignment_id"] for row in held])
+        owner("UPDATE gov_role_assignments SET active=false WHERE scope_id=%s AND assignment_id=%s",
+              world.ids["scope_id"], kept[0]["assignment_id"])

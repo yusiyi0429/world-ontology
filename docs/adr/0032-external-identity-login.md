@@ -97,7 +97,7 @@ ADR-0017 定了远程 MCP 用邮箱加密码登录，ADR-0023 加了飞书，ADR
 ## 部署
 
 - 自带库的 `deploy/offline-release/compose.yaml` 与它的 `.env.example`：多 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET_FILE`、`MICROSOFT_CLIENT_ID`、`MICROSOFT_CLIENT_SECRET_FILE` 四个空键，和 `google-client-secret`、`microsoft-client-secret` 两个可选 secret（空着挂 `/dev/null`）。只有 runtime-api 拿到。
-- 外接版 `compose.external.yaml` 这次没加。它的用例要求用到的每个变量都在 `deploy/world-02/world-ontology-prod.env.example` 里，而 world-02 是公司部署，不在本票范围。要在外接版开，另开一个改动，同时改这两处。
+- 外接版 `compose.external.yaml`：2026-12-08 补上，和自带库那份一样的四个变量、两个可选 secret，只给 runtime-api。它的 `external.env.example` 与 `deploy/world-02/world-ontology-prod.env.example`（用例要求外接版用到的变量都在这份里）各加四个空键。#50 当时没加，是因为 world-02 那份样例不在那一票的范围。
 - 本机演示直接给 runtime-api 进程设上面的环境变量即可。
 - nginx 不动。上公网前，要和飞书一样让两条新回调路径的访问日志不记查询串。
 
@@ -141,6 +141,6 @@ ADR-0017 定了远程 MCP 用邮箱加密码登录，ADR-0023 加了飞书，ADR
 
 ## 实现
 
-迁移 `0073_external_login.sql`；`governed/external_login.py`（提供方表、通用的 OpenID Connect 授权码流程）、`governed/login_accounts.py`、`governed/oauth_routes.py`；控制面 `link-external`、`unlink-external`；`world_structure.py` 的拒绝文案加 `EXTERNAL_IDENTITY_LINKED`；自带库 compose 与 `.env` 样例。测试 `tests/test_external_login.py`（无库，假提供方）、`tests/test_external_login_db.py`（有库，经治理路径播种、随机 scope）。
+迁移 `0073_external_login.sql`；`governed/external_login.py`（提供方表、通用的 OpenID Connect 授权码流程）、`governed/login_accounts.py`、`governed/oauth_routes.py`；控制面 `link-external`、`unlink-external`；`world_structure.py` 的拒绝文案加 `EXTERNAL_IDENTITY_LINKED`；自带库 compose 与 `.env` 样例；外接版 compose 与它的两份 `.env` 样例（2026-12-08 补）。测试 `tests/test_external_login.py`（无库，假提供方）、`tests/test_external_login_db.py`（有库，经治理路径播种、随机 scope）。
 
 带迁移，回退要整库恢复。合并不等于部署。

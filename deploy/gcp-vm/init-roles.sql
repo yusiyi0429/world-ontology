@@ -3,6 +3,10 @@
 --   db、app_role、migration_role、backup_role、app_password、migration_password、backup_password
 -- 可以重跑：身份和库已在就不再建；口令与属性每次按当前文件重设。
 \set ON_ERROR_STOP on
+-- 出错时不带出语句：ALTER ROLE … PASSWORD 失败时，PG 默认把整条语句（含明文口令）记进服务端日志，psql 也会回显那一行
+\set VERBOSITY terse
+\set SHOW_CONTEXT never
+SET log_min_error_statement = panic;
 
 -- 迁移身份：库属主，不是超级用户、不能绕过 RLS
 SELECT format('CREATE ROLE %I LOGIN', :'migration_role')

@@ -37,23 +37,30 @@ deploy/gcp-vm/bootstrap-data.sh $DATA $D
 
 脚本做的事（已有的凭据文件一律不覆盖，所以可以重跑）：
 
-- `$DATA/secrets/postgres-superuser.password`、`$DATA/.env`（MinIO root 账号、`APP_SECRETS_DIR`）：随机生成，600 / 444。
+- `$DATA/secrets/postgres-superuser.password`（444，容器里的 postgres 用户要读）、`$DATA/.env`（600，MinIO root 账号、
+  `APP_SECRETS_DIR`）：随机生成。
 - `$D/secrets/postgres-{app,migration,backup}.password`（400）、`$D/secrets/object-store-{access,secret}-key`（10001:0、440）：
   外接版要的五个文件，随机字母数字。
 - 起 `postgres`、`minio`，等健康；把三个身份的口令用 `\set` 拼在 `init-roles.sql` 前面，经标准输入交给容器里的 `psql`。
+  SQL 开头关掉了出错时的语句回显与 `log_min_error_statement`：哪条 `ALTER ROLE … PASSWORD` 失败，口令也不进日志。
 - 跑 `minio-init`：证据桶（对象锁、版本化、默认 GOVERNANCE 30 天）、应用账号与它的策略 `world-runtime-app`。
 - 最后打出应用 `.env` 里与数据服务有关的那几行。不打印任何凭据。
 
 ### 2. 应用
 
-镜像在 VM 上原生构建（amd64），不经镜像仓库：
+镜像在 VM 上原生构建（amd64），不经镜像仓库。仓库不必在 VM 上能访问 GitHub：本机 `git bundle create` 带上要构建的提交，
+传过去 `git fetch` 即可。构建脚本要 Python ≥ 3.12（`tarfile` 的 `filter`；Debian 12 自带 3.11.2 不行）和 uv：
 
 ```bash
-python3 deploy/world-02/build_images.py --commit <提交> --release <构建日期.序号> --arch amd64 --output-dir ~/world-images
-docker load -i ~/world-images/<…>.tar          # 文件名见输出目录的 build-manifest.json
+sudo apt-get install -y python3-venv && python3 -m venv ~/.venvs/uv && ~/.venvs/uv/bin/pip install uv
+PATH=~/.venvs/uv/bin:$PATH uv run --no-project --python 3.12 python deploy/world-02/build_images.py \
+  --commit <提交> --release <构建日期.序号> --arch amd64 --output-dir ~/world-images/<构建日期.序号>
 ```
 
-然后照 `deploy/offline-release/README.md`「2. 摆固定目录」「3. 首次启动」。`.env` 与这里有关的值：
+构建完镜像已在本机（`world-ontology/{runtime,worker,mcp}:v<版本>-amd64`），不用再 `docker load`。
+
+然后照 `deploy/offline-release/README.md`「2. 摆固定目录」「3. 首次启动」；`secrets/` 已由脚本建好，那一步的
+`mkdir … $D/secrets` 跳过（`backups`、`backup-keys` 照建）。`.env` 与这里有关的值：
 
 | 键 | 值 |
 | --- | --- |
@@ -63,9 +70,12 @@ docker load -i ~/world-images/<…>.tar          # 文件名见输出目录的 b
 | `OBJECT_STORE_ENDPOINT` | `http://172.17.0.1:9000` |
 | `OBJECT_STORE_VERIFY_TLS` | `false`（只在本机网桥上走明文） |
 | `WORLD_PUBLIC_URL` | `https://world.<域名>`（设了才起 world-mcp） |
-| `RUNTIME_FORWARDED_ALLOW_IPS` | `docker network inspect <项目名>_egress` 的 Gateway |
+| `RUNTIME_FORWARDED_ALLOW_IPS` | `docker network inspect <项目名>_egress` 的 Gateway：首次启动后网络才有，填上再
+`up -d runtime-api` 重建（vps-tw 上是 `172.18.0.1`） |
 
-Google、Microsoft 登录的四个 `WORLD_GOOGLE_*`、`WORLD_MICROSOFT_*` 与两个可选 secret 见 ADR-0032「部署」。
+Google、Microsoft 登录：`.env` 填 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET_FILE`、`MICROSOFT_CLIENT_ID`、
+`MICROSOFT_CLIENT_SECRET_FILE`（Secret 文件 10001:0、440，见 `external.env.example` 与 ADR-0032「部署」），
+回调地址在两家后台登记成 `<对外地址>/oauth/google/callback`、`<对外地址>/oauth/microsoft/callback`。
 
 ### 3. Caddy
 
@@ -75,8 +85,9 @@ sudo systemctl reload caddy
 ```
 
 - 域名的 A 记录要先指到 VM 的外部 IP，Caddy 才签得下证书。
-- 不写 `log` 指令：Caddy 默认不记访问日志，OAuth 回调里的 `code`、`state` 不会落盘。
-- Caddy 自己设 `X-Forwarded-For`、`X-Forwarded-Proto`，只按真实来源写，不透传客户端带来的值。
+- 不写 `log` 指令：Caddy 默认不记访问日志。反代出错时默认的错误日志会带 URI 和请求头，所以全局 `log` 把 URI 的查询串
+  整段换成 `?REDACTED`、删掉 Referer；`Cookie`、`Authorization` Caddy 默认就记成 `REDACTED`（三项都在 Caddy v2.11.9 上实测）。
+- Caddy 自己设 `X-Forwarded-For`、`X-Forwarded-Proto`，按真实来源写，客户端带来的值被覆盖（实测）。
 
 ## 备份
 

@@ -61,7 +61,12 @@ def test_bucket_matches_what_the_preflight_requires():
     command = SERVICES["minio-init"]["command"][0]
     for step in ("mc mb --ignore-existing --with-lock", "mc version enable", "mc retention set --default GOVERNANCE"):
         assert step in command
-    for action in ("s3:ListBucketVersions", "s3:GetObjectRetention", "s3:PutObject", "s3:GetObjectVersion"):
+    # 应用账号的策略与验收栈的逐字一致（预检的 probe_immutability 要 GetBucketVersioning、GetBucketObjectLockConfiguration）
+    acceptance = (ROOT / "acceptance" / "runtime" / "compose.yaml").read_text(encoding="utf-8")
+    actions = re.compile(r'"Action":(\[[^]]*\])')
+    assert actions.findall(command) == actions.findall(acceptance) and len(actions.findall(command)) == 2
+    for action in ("s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:ListBucketVersions",
+                   "s3:GetObjectRetention", "s3:PutObject", "s3:GetObjectVersion"):
         assert action in command
     assert "s3:DeleteObject" not in command and "s3:BypassGovernanceRetention" not in command
 
@@ -82,6 +87,9 @@ def test_init_roles_gives_the_three_identities_what_the_preflight_checks():
     assert "GRANT USAGE ON SCHEMA public TO %I', :'app_role'" in flat
     # 口令只来自 \set 的变量、经 %L 引号；文件里不写死，也不在 psql 命令行上
     assert "\\set ON_ERROR_STOP on" in SQL
+    # 出错时口令不进服务端日志、不回显：这几行要在第一条带口令的语句之前
+    assert "SET log_min_error_statement = panic;" in SQL and "\\set VERBOSITY terse" in SQL
+    assert SQL.index("SET log_min_error_statement") < SQL.index("PASSWORD %L")
     assert not re.search(r"PASSWORD '", flat)
 
 
@@ -95,8 +103,11 @@ def test_caddy_routes_follow_the_nginx_world_server():
     assert re.search(r"reverse_proxy /app/mcp 127\.0\.0\.1:8031 \{\s*flush_interval -1", CADDY)
     assert re.search(r"^\t\treverse_proxy 127\.0\.0\.1:8030$", CADDY, re.M)
     assert "max_size 4MB" in CADDY and "client_max_body_size 4m" in NGINX
-    # 不记访问日志：回调的查询串不落盘
-    assert not re.search(r"^\s*log\b", CADDY, re.M)
+    # 站点里不开访问日志；全局日志（反代出错时的错误日志）抹掉查询串和 Referer：回调的 code、state 不落盘
+    site = CADDY[CADDY.index("world.iamyoshi.com {"):]
+    assert not re.search(r"^\s*log\b", site, re.M)
+    assert re.search(r"^\tlog \{\s*format filter \{\s*request>uri regexp \\\?\.\* \?REDACTED\s*"
+                     r"request>headers>Referer delete", CADDY, re.M)
     # 410 必须排在反代前面（route 里按书写顺序）
     assert CADDY.index("respond /mcp 410") < CADDY.index("reverse_proxy")
 

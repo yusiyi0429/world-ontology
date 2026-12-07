@@ -1,6 +1,17 @@
 # world 服务的对外入口（GCP VM vps-tw）。路由照 deploy/world-02/nginx/world-02.conf 的 world 那一段：
 # /app/mcp 与受保护资源元数据给 world-mcp（127.0.0.1:8031），其余给 runtime-api（127.0.0.1:8030）。
-# 不写 log 指令：Caddy 默认不记访问日志，OAuth 回调的查询串（code、state）也就不落盘。
+# 不写 log 指令：Caddy 默认不记访问日志。但反代出错（上游没起来等）时默认的错误日志会带上请求的 URI 和请求头，
+# OAuth 回调的 code、state 会跟着进 journald：下面的全局 log 把 URI 的查询串整段换成 ?REDACTED、删掉 Referer
+# （2026-12-08 在 vps-tw 的 Caddy v2.11.9 上实测）。Cookie、Authorization 头 Caddy 默认就不记。
+{
+	log {
+		format filter {
+			request>uri regexp \?.* ?REDACTED
+			request>headers>Referer delete
+		}
+	}
+}
+
 world.iamyoshi.com {
 	request_body {
 		max_size 4MB

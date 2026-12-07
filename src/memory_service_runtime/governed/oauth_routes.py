@@ -25,7 +25,8 @@ provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（
 - 用 Google、Microsoft 账号登录（ADR-0032，哪家配了才出哪家的按钮）：/oauth/<家>/start 与 /oauth/<家>/callback 照飞书的
   写法，state 的 cookie 里另带 OIDC 的 nonce 与 PKCE 的 code_verifier。登录页与「第一次使用」都有按钮（来意 purpose=enroll）。
   已连上的身份和密码一样往下走；没连过的不按邮箱找账号，库记一个一次性的 hold（cookie world_external_hold）：带着它用密码或
-  飞书登录成功就连上，或在「第一次使用」只填邮箱留申请。
+  飞书登录成功就连上，或在「第一次使用」只填邮箱留申请。对外地址是 https 时 hold 与 state 的 cookie 带 __Host- 前缀、路径 /
+  （见 _host_only）。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 - Client ID Metadata Documents（#42，ADR-0017 2026-12-04 补记）：client_id 是白名单主机（cimd.hosts()）上的 https 地址的，
   /authorize 先过 _authorization 那一层：库里的缓存过期了才抓文档（cimd.fetch，同一 URL 10 秒内只抓一次），抓到就写库；

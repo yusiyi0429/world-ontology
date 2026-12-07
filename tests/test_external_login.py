@@ -263,6 +263,14 @@ def _cookie(provider: str, state: str) -> str:
 HOLD = f"__Host-{oauth_routes.HOLD}"
 
 
+def _dropped(answer, name: str) -> str:
+    """清 cookie 的那一条 Set-Cookie：__Host- 的删除头也得带 Secure、Path=/、不带 Domain，不然浏览器不收、清不掉。"""
+    [header] = [value for key, value in answer.headers.multi_items()
+                if key == "set-cookie" and value.startswith(f"{name}=")]
+    assert "Max-Age=0" in header and "Secure" in header and "Path=/;" in header + ";" and "Domain" not in header, header
+    return header
+
+
 def test_the_login_and_enroll_pages_show_a_branded_button_only_for_configured_providers(monkeypatch, idp):
     page = _client().get("/oauth/login", params={"client_id": "c", "state": "agent-state"})
     assert "使用 Google 账号登录" in page.text and "使用 Microsoft 账号登录" in page.text
@@ -388,7 +396,7 @@ def test_the_callback_query_is_taken_off_the_request_and_the_nonce_and_verifier_
                     "issuer": f"https://login.microsoftonline.com/{TID}/v2.0",
                     "subject": "00000000-0000-0000-66f3-3332eca7ea81", "logged_query": b""}
     assert parse_qs(idp["microsoft"].posted[0].content.decode())["code_verifier"] == [VERIFIER]
-    assert _cookie("microsoft", "s") in answer.headers["set-cookie"] and "Max-Age=0" in answer.headers["set-cookie"]
+    _dropped(answer, _cookie("microsoft", "s"))
     # 提供方拒了（error=access_denied）：不去换令牌，交给库记成 EXTERNAL_REFUSED、用掉 state
     client.cookies.set(_cookie("microsoft", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     client.get("/oauth/microsoft/callback", params={"error": "access_denied", "state": "s"})
@@ -440,7 +448,7 @@ def test_an_unlinked_identity_gets_a_hold_and_the_login_page_says_logging_in_lin
     again = client.get("/oauth/login", params={"client_id": "c"})
     assert "会把刚才的 Google 账号连到这个 world 账号" in again.text and "使用 Google 账号登录" not in again.text
     dropped = client.get("/oauth/login", params={"client_id": "c", "hold": "drop"})
-    assert f'{HOLD}=""' in dropped.headers["set-cookie"] and "Max-Age=0" in dropped.headers["set-cookie"]
+    assert _dropped(dropped, HOLD).startswith(f'{HOLD}="";')
     assert "使用 Google 账号登录" in dropped.text
     assert "使用 Google 账号登录" in client.get("/oauth/login").text
 

@@ -1,0 +1,107 @@
+# GCP VM（单机演示）上的数据服务：PostgreSQL 17 + pgvector、MinIO。应用仍用外接版 compose.external.yaml（ADR-0019），
+# 这一份只提供它要的「外接」库和对象存储，和应用不在同一个 compose 项目里。
+#
+# 网络：两个服务都用宿主机网络，只听 docker0 的地址 172.17.0.1（MinIO 控制台只听 127.0.0.1）。应用容器在自己项目的
+# egress 网络里，连宿主机上的 172.17.0.1 走的是主机 INPUT，不经过 Docker 网络之间的隔离规则（2026-12-08 在 vps-tw 上实测）。
+# 外网到不了这两个端口：不监听公网网卡，VPC 防火墙也只放 80、443 和 IAP 的 22。
+#
+# 部署时拷到数据目录（例如 /srv/world-data）改名 compose.yaml，用法见同目录 README.md：
+#   docker compose --project-directory /srv/world-data -p world-data -f compose.yaml --env-file .env …
+name: world-data
+
+services:
+  postgres:
+    # 与 Dockerfile 的 pgclient 段、acceptance/runtime/compose.yaml 同一个摘要（PG 17 + pgvector）
+    image: pgvector/pgvector:pg17@sha256:7ae6051efd0e60444282c27c7e141af07f322ce033300e727a49c3dd11075e38
+    network_mode: host
+    command: [postgres, -c, listen_addresses=172.17.0.1, -c, port=5432]
+    environment:
+      # 超级用户只用来建库、建三个身份、装 vector 扩展；密码只走文件，应用的 .env 里没有它
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-superuser-password
+    secrets: [postgres-superuser-password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 768m
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 172.17.0.1 -p 5432 -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  minio:
+    # MinIO 上游镜像仓库已删（见 acceptance/runtime/compose.yaml）；与 acceptance-smoke.yml 同一个社区分支的多架构摘要，
+    # 带 mc 与 curl，minio-init 共用
+    image: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    network_mode: host
+    command: [server, /data, --address, "172.17.0.1:9000", --console-address, "127.0.0.1:9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER 未设置}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD 未设置}
+    volumes:
+      - minio-data:/data
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, curl, -fsS, http://172.17.0.1:9000/minio/health/ready]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # 一次性：建证据桶（对象锁 + 版本化 + 默认 GOVERNANCE 保留）、应用账号与它的策略。应用账号的两把钥匙从应用目录的
+  # secrets/ 里读（bootstrap-data.sh 挂进来），只在这个容器里经 mc 用一次。
+  minio-init:
+    image: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    profiles: [ops]
+    network_mode: host
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        export MC_CONFIG_DIR=/tmp/.mc
+        app_access="$$(cat /run/secrets/object-store-access-key)"
+        app_secret="$$(cat /run/secrets/object-store-secret-key)"
+        mc alias set world http://172.17.0.1:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc ready world >/dev/null
+        mc mb --ignore-existing --with-lock "world/$$BUCKET" >/dev/null
+        mc version enable "world/$$BUCKET" >/dev/null
+        mc retention set --default GOVERNANCE "$${RETENTION_DAYS}d" "world/$$BUCKET" >/dev/null
+        cat >/tmp/app-policy.json <<POLICY
+        {"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketVersions","s3:GetBucketVersioning","s3:GetBucketObjectLockConfiguration"],"Resource":["arn:aws:s3:::$$BUCKET"]},
+          {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectRetention","s3:PutObject"],"Resource":["arn:aws:s3:::$$BUCKET/*"]}
+        ]}
+        POLICY
+        mc admin user add world "$$app_access" "$$app_secret" >/dev/null
+        # create 对同名策略是覆盖，改了桶名重跑也会更新；attach 只容忍「已经挂上」，别的失败照常报
+        mc admin policy create world world-runtime-app /tmp/app-policy.json >/dev/null
+        if ! out="$$(mc admin policy attach world world-runtime-app --user "$$app_access" 2>&1)"; then
+          echo "$$out" | grep -qi "already" || { echo "policy attach failed" >&2; exit 1; }
+        fi
+        echo "bucket $$BUCKET ready"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER 未设置}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD 未设置}
+      BUCKET: ${OBJECT_STORE_BUCKET:-world-ontology-evidence}
+      RETENTION_DAYS: ${OBJECT_STORE_RETENTION_DAYS:-30}
+    secrets: [object-store-access-key, object-store-secret-key]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: "no"
+
+secrets:
+  postgres-superuser-password:
+    file: ./secrets/postgres-superuser.password
+  # 应用目录里那两把钥匙（外接版 compose 也从那里读），bootstrap-data.sh 用 APP_SECRETS_DIR 指过去
+  object-store-access-key:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR 未设置}/object-store-access-key
+  object-store-secret-key:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR 未设置}/object-store-secret-key
+
+volumes:
+  postgres-data: {}
+  minio-data: {}

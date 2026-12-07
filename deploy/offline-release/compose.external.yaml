@@ -230,6 +230,12 @@ services:
       WORLD_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
       WORLD_FEISHU_TENANT_KEY: ${FEISHU_TENANT_KEY:-}
       WORLD_FEISHU_APP_SECRET_FILE: ${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}
+      # 用 Google、Microsoft 账号登录（ADR-0032）：那一家的 Client ID 与 Secret 文件都给了、对外地址也给了才出那家的按钮，
+      # 默认关。Client Secret 只走文件。
+      WORLD_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      WORLD_GOOGLE_CLIENT_SECRET_FILE: ${GOOGLE_CLIENT_SECRET_FILE:+/run/secrets/google-client-secret}
+      WORLD_MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      WORLD_MICROSOFT_CLIENT_SECRET_FILE: ${MICROSOFT_CLIENT_SECRET_FILE:+/run/secrets/microsoft-client-secret}
       # 信任哪些反向代理给的 X-Forwarded-For（uvicorn 读这个变量，逗号分隔）。登录、领取邀请码、飞书登录按来源限流：宿主机
       # nginx 经发布端口进来时，容器看到的对端是本项目网络的网关（不是 127.0.0.1），要把网关写进 .env 才按真实来源分桶。
       FORWARDED_ALLOW_IPS: ${RUNTIME_FORWARDED_ALLOW_IPS:-127.0.0.1}
@@ -242,6 +248,8 @@ services:
       - postgres-ca
       - {source: runtime-api-langfuse-secret-key, target: langfuse-secret-key}
       - feishu-app-secret
+      - google-client-secret
+      - microsoft-client-secret
     volumes:
       - runtime-api-logs:/var/log/world-runtime
     ports:
@@ -347,6 +355,11 @@ secrets:
   # 用飞书登录的 App Secret，可选：.env 的 FEISHU_APP_SECRET_FILE 写主机路径，空着挂 /dev/null，程序不读它。
   feishu-app-secret:
     file: ${FEISHU_APP_SECRET_FILE:-/dev/null}
+  # 用 Google、Microsoft 账号登录的 Client Secret，可选，同上：空着挂 /dev/null，程序不读它。
+  google-client-secret:
+    file: ${GOOGLE_CLIENT_SECRET_FILE:-/dev/null}
+  microsoft-client-secret:
+    file: ${MICROSOFT_CLIENT_SECRET_FILE:-/dev/null}
 
 # 只有一个普通 bridge 网络：容器要能出主机连库（app-host-4 的 5432）和 MinIO（app-host-3）。自带库时的 internal 网络
 # data-internal 出不了主机，外接后不再需要。只放 app-host-1 进来靠对端的 pg_hba、MinIO 和防火墙。

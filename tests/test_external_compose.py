@@ -158,21 +158,31 @@ def test_feishu_login_is_off_by_default_only_runtime_api_gets_it_and_its_secret_
                  or any("FEISHU" in key for key in SERVICES[name].get("environment") or {}))] == []
 
 
-def test_google_and_microsoft_login_in_the_self_hosted_compose_are_off_by_default_and_only_for_runtime_api():
-    """ADR-0032：自带库的 compose.yaml 与它的 .env 样例。外接版（compose.external.yaml）这次没加，见 ADR-0032「部署」。"""
-    old = yaml.safe_load((RELEASE / "compose.yaml").read_text(encoding="utf-8"))
-    env = dict(line.split("=", 1) for line in (RELEASE / ".env.example").read_text(encoding="utf-8").splitlines()
-               if line and not line.startswith("#"))
-    api = old["services"]["runtime-api"]["environment"]
+def _env_file(path: Path) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
+                if line and not line.startswith("#"))
+
+
+@pytest.mark.parametrize("compose_file, env_files", [
+    ("compose.yaml", (RELEASE / ".env.example",)),
+    ("compose.external.yaml", (ENV_EXAMPLE, RELEASE / "external.env.example")),
+])
+def test_google_and_microsoft_login_are_off_by_default_and_only_for_runtime_api(compose_file, env_files):
+    """ADR-0032：自带库与外接版两份 compose，和它们的 .env 样例。"""
+    compose = yaml.safe_load((RELEASE / compose_file).read_text(encoding="utf-8"))
+    services = compose["services"]
+    api = services["runtime-api"]["environment"]
     for name, secret in (("GOOGLE", "google-client-secret"), ("MICROSOFT", "microsoft-client-secret")):
-        assert api[f"WORLD_{name}_CLIENT_ID"] == f"${{{name}_CLIENT_ID:-}}" and env[f"{name}_CLIENT_ID"] == ""
+        assert api[f"WORLD_{name}_CLIENT_ID"] == f"${{{name}_CLIENT_ID:-}}"
         assert api[f"WORLD_{name}_CLIENT_SECRET_FILE"] == f"${{{name}_CLIENT_SECRET_FILE:+/run/secrets/{secret}}}"
-        assert env[f"{name}_CLIENT_SECRET_FILE"] == "" and f"WORLD_{name}_CLIENT_SECRET" not in api
-        assert secret in old["services"]["runtime-api"]["secrets"]
-        assert old["secrets"][secret]["file"] == f"${{{name}_CLIENT_SECRET_FILE:-/dev/null}}"
-        assert [service for service, spec in old["services"].items() if service != "runtime-api"
+        assert f"WORLD_{name}_CLIENT_SECRET" not in api
+        assert secret in services["runtime-api"]["secrets"]
+        assert compose["secrets"][secret]["file"] == f"${{{name}_CLIENT_SECRET_FILE:-/dev/null}}"
+        assert [service for service, spec in services.items() if service != "runtime-api"
                 and (secret in spec.get("secrets", []) or any(name in key for key in spec.get("environment") or {}))] == []
-    assert "GOOGLE" not in COMPOSE_TEXT and "MICROSOFT" not in COMPOSE_TEXT
+        for env_file in env_files:
+            env = _env_file(env_file)
+            assert env[f"{name}_CLIENT_ID"] == "" and env[f"{name}_CLIENT_SECRET_FILE"] == "", env_file
 
 
 def test_the_env_example_gives_every_variable_and_only_standard_names():

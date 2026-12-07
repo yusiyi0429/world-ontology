@@ -141,6 +141,6 @@ ADR-0017 定了远程 MCP 用邮箱加密码登录，ADR-0023 加了飞书，ADR
 
 ## 实现
 
-迁移 `0073_external_login.sql`；`governed/external_login.py`（提供方表、通用的 OpenID Connect 授权码流程）、`governed/login_accounts.py`、`governed/oauth_routes.py`；控制面 `link-external`、`unlink-external`；`world_structure.py` 的拒绝文案加 `EXTERNAL_IDENTITY_LINKED`；自带库 compose 与 `.env` 样例。测试 `tests/test_external_login.py`（无库，假提供方）、`tests/test_external_login_db.py`（有库，经治理路径播种、随机 scope）。
+迁移 `0073_external_login.sql`；`governed/external_login.py`（提供方表、通用的 OpenID Connect 授权码流程）、`governed/login_accounts.py`、`governed/oauth_routes.py`；控制面 `link-external`、`unlink-external`；`world_structure.py` 的拒绝文案加 `EXTERNAL_IDENTITY_LINKED`；自带库 compose 与 `.env` 样例；外接版 compose 与它的两份 `.env` 样例（2026-12-08 补）。测试 `tests/test_external_login.py`（无库，假提供方）、`tests/test_external_login_db.py`（有库，经治理路径播种、随机 scope）。
 
 带迁移，回退要整库恢复。合并不等于部署。

@@ -25,7 +25,8 @@ provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（
 - 用 Google、Microsoft 账号登录（ADR-0032，哪家配了才出哪家的按钮）：/oauth/<家>/start 与 /oauth/<家>/callback 照飞书的
   写法，state 的 cookie 里另带 OIDC 的 nonce 与 PKCE 的 code_verifier。登录页与「第一次使用」都有按钮（来意 purpose=enroll）。
   已连上的身份和密码一样往下走；没连过的不按邮箱找账号，库记一个一次性的 hold（cookie world_external_hold）：带着它用密码或
-  飞书登录成功就连上，或在「第一次使用」只填邮箱留申请。
+  飞书登录成功就连上，或在「第一次使用」只填邮箱留申请。对外地址是 https 时 hold 与 state 的 cookie 带 __Host- 前缀、路径 /
+  （见 _host_only）。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 - Client ID Metadata Documents（#42，ADR-0017 2026-12-04 补记）：client_id 是白名单主机（cimd.hosts()）上的 https 地址的，
   /authorize 先过 _authorization 那一层：库里的缓存过期了才抓文档（cimd.fetch，同一 URL 10 秒内只抓一次），抓到就写库；
@@ -640,14 +641,21 @@ async def _signed_in(request: Request, pending: dict[str, str], result: dict, cs
 HOLD = "world_external_hold"
 
 
+def _host_only(name: str, path: str) -> tuple[str, str]:
+    """外部账号登录的 hold 与 state cookie 的名字和路径（ADR-0032「接受的风险」第三条）：对外地址是 https 时加 __Host-
+    前缀、路径 /，浏览器只收本主机发的、带 Secure、不带 Domain 的，兄弟子域名写不进来；http（本机演示）照旧。"""
+    return (f"__Host-{name}", "/") if _SETTINGS.get("https", False) else (name, path)
+
+
 def _held(request: Request) -> tuple[str, str] | None:
     """刚核过、还没连上账号的外部身份：hold cookie 的值是 <家>.<口令>，交回 (家, 口令)。"""
-    provider, _, hold = request.cookies.get(HOLD, "").partition(".")
+    provider, _, hold = request.cookies.get(_host_only(HOLD, "/oauth")[0], "").partition(".")
     return (provider, hold) if provider in external_login.PROVIDERS and hold else None
 
 
 def _forget_hold(response: Response) -> Response:
-    response.delete_cookie(HOLD, path="/oauth", secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    name, path = _host_only(HOLD, "/oauth")
+    response.delete_cookie(name, path=path, secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
     return response
 
 
@@ -949,9 +957,9 @@ async def feishu_callback(request: Request, query: dict[str, list[str]]) -> Resp
     return response
 
 
-def _external_cookie(provider: str, state: str) -> str:
-    """每次外部账号登录一个 cookie，名字带 state 摘要（同飞书）；值是 state.nonce.code_verifier。"""
-    return f"world_{provider}_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
+def _external_cookie(provider: str, state: str) -> tuple[str, str]:
+    """每次外部账号登录一个 cookie，名字带 state 摘要（同飞书）；值是 state.nonce.code_verifier。交回 (名字, 路径)。"""
+    return _host_only(f"world_{provider}_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16], f"/oauth/{provider}")
 
 
 async def external_start(request: Request, provider: str) -> Response:
@@ -975,8 +983,9 @@ async def external_start(request: Request, provider: str) -> Response:
     except external_login.ExternalLoginFailure as failed:
         return await _login_form(pending, csrf, _external_text(failed.code, provider), 503)
     response = RedirectResponse(target, status_code=302, headers=_HEADERS)
-    response.set_cookie(_external_cookie(provider, result["state"]), f"{result['state']}.{nonce}.{verifier}", max_age=600,
-                        path=f"/oauth/{provider}", secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    name, path = _external_cookie(provider, result["state"])
+    response.set_cookie(name, f"{result['state']}.{nonce}.{verifier}", max_age=600,
+                        path=path, secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
     return response
 
 
@@ -985,7 +994,7 @@ async def external_callback(request: Request, query: dict[str, list[str]], provi
     已连上的身份和密码登录一样往下走；没连过的种 hold cookie：来意是登录就回登录页说明两条路，是第一次使用就出只填邮箱的表单。"""
     csrf = secrets.token_urlsafe(24)
     state, code = (query.get("state") or [""])[0], (query.get("code") or [""])[0]
-    kept = request.cookies.get(_external_cookie(provider, state), "").split(".") if state else []
+    kept = request.cookies.get(_external_cookie(provider, state)[0], "").split(".") if state else []
     if len(kept) != 3 or not secrets.compare_digest(kept[0], state):
         return await _login_form({}, csrf, "页面过期了，重新登录。", 400)
     _, nonce, verifier = kept
@@ -1019,13 +1028,15 @@ async def external_callback(request: Request, query: dict[str, list[str]], provi
             else:
                 response = await _login_form(pending, csrf, _external_text("EXTERNAL_NOT_LINKED", provider), 403,
                                              f"{person.issuer} · {person.subject}", held=provider)
-            response.set_cookie(HOLD, f"{provider}.{result['hold']}", max_age=600, path="/oauth",
+            name, path = _host_only(HOLD, "/oauth")
+            response.set_cookie(name, f"{provider}.{result['hold']}", max_age=600, path=path,
                                 secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
         elif "error" in result:
             response = await _login_form(pending, csrf, _external_text(result["error"], provider), 400)
         else:
             response = await _signed_in(request, pending, result, csrf)
-    response.delete_cookie(_external_cookie(provider, state), path=f"/oauth/{provider}",
+    name, path = _external_cookie(provider, state)
+    response.delete_cookie(name, path=path,
                            secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
     return response
 

@@ -256,7 +256,19 @@ def _client():
 
 
 def _cookie(provider: str, state: str) -> str:
-    return f"world_{provider}_" + hashlib.sha256(state.encode()).hexdigest()[:16]
+    # PUBLIC 是 https：hold 与 state 的 cookie 带 __Host- 前缀、路径 /（ADR-0032「接受的风险」第三条）
+    return f"__Host-world_{provider}_" + hashlib.sha256(state.encode()).hexdigest()[:16]
+
+
+HOLD = f"__Host-{oauth_routes.HOLD}"
+
+
+def _dropped(answer, name: str) -> str:
+    """清 cookie 的那一条 Set-Cookie：__Host- 的删除头也得带 Secure、Path=/、不带 Domain，不然浏览器不收、清不掉。"""
+    [header] = [value for key, value in answer.headers.multi_items()
+                if key == "set-cookie" and value.startswith(f"{name}=")]
+    assert "Max-Age=0" in header and "Secure" in header and "Path=/;" in header + ";" and "Domain" not in header, header
+    return header
 
 
 def test_the_login_and_enroll_pages_show_a_branded_button_only_for_configured_providers(monkeypatch, idp):
@@ -301,9 +313,26 @@ def test_start_keeps_the_request_in_the_database_and_binds_state_nonce_and_verif
     state, nonce, verifier = value.split(".")
     assert query["state"] == [state] == ["synthetic-external-state"] and query["nonce"] == [nonce]
     assert query["code_challenge"] == [external_login.challenge(verifier)]
-    for part in ("HttpOnly", "Max-Age=600", f"Path=/oauth/{provider}", "SameSite=lax", "Secure"):
+    for part in ("HttpOnly", "Max-Age=600", "Path=/;", "SameSite=lax", "Secure"):
         assert part in cookie, part
     assert answer.headers["referrer-policy"] == "no-referrer"
+
+
+def test_over_plain_http_the_cookies_keep_their_names_and_paths(monkeypatch, idp):
+    """本机演示（对外地址是 http）不能用 __Host-（要 Secure）：名字不加前缀，路径照旧收在 /oauth 下。"""
+    local = "http://127.0.0.1:8050"
+    monkeypatch.setattr(login_accounts, "external_start",
+                        lambda *args: {"state": "synthetic-external-state", "expires_at": 0})
+    client = TestClient(Starlette(routes=oauth_routes.routes(local)), base_url=local, follow_redirects=False)
+    try:
+        cookie = client.get("/oauth/google/start").headers["set-cookie"]
+        plain = "world_google_" + hashlib.sha256(b"synthetic-external-state").hexdigest()[:16]
+        assert cookie.startswith(plain + "=") and "Path=/oauth/google;" in cookie + ";" and "Secure" not in cookie
+        dropped = [value for key, value in client.get("/oauth/login", params={"hold": "drop"}).headers.multi_items()
+                   if key == "set-cookie" and value.startswith(oauth_routes.HOLD + "=")]
+        assert len(dropped) == 1 and "Path=/oauth;" in dropped[0] + ";" and "__Host-" not in dropped[0]
+    finally:
+        oauth_routes.routes(PUBLIC)  # 别的用例按 https 走
 
 
 def test_start_says_so_when_the_provider_cannot_be_reached(monkeypatch, idp):
@@ -323,12 +352,12 @@ def test_a_callback_whose_cookie_does_not_match_never_reaches_the_database_or_th
     client = _client()
     assert client.get("/oauth/google/callback", params={"code": "c", "state": "s"}).status_code == 400
     for value in ("other.n.v", "s.n", "s", f"other.{NONCE}.{VERIFIER}"):
-        client.cookies.set(_cookie("google", "s"), value, path="/oauth/google")
+        client.cookies.set(_cookie("google", "s"), value, path="/")
         answer = client.get("/oauth/google/callback", params={"code": "c", "state": "s"})
         assert answer.status_code == 400 and "页面过期了" in answer.text, value
     # 另一家的 cookie 不算：state 绑在发起的那一家上
     client.cookies.clear()
-    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/google")
+    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     assert client.get("/oauth/microsoft/callback", params={"code": "c", "state": "s"}).status_code == 400
 
 
@@ -339,7 +368,7 @@ def test_a_spent_expired_or_rate_limited_state_never_reaches_the_provider(monkey
     monkeypatch.setattr(external_login, "identity", unexpected)
     monkeypatch.setattr(login_accounts, "external_open", lambda state, provider, host: {"error": refusal})
     client = _client()
-    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/google")
+    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     answer = client.get("/oauth/google/callback", params={"code": "c", "state": "s"})
     assert answer.status_code == 400 and oauth_routes._FAILED[refusal] in answer.text
 
@@ -360,16 +389,16 @@ def test_the_callback_query_is_taken_off_the_request_and_the_nonce_and_verifier_
         if scope["type"] == "http":
             seen["logged_query"] = scope["query_string"]
     client = TestClient(outer, base_url=PUBLIC, follow_redirects=False)
-    client.cookies.set(_cookie("microsoft", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/microsoft")
+    client.cookies.set(_cookie("microsoft", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     answer = client.get("/oauth/microsoft/callback", params={"code": "synthetic-code", "state": "s"})
     assert answer.status_code == 400
     assert seen == {"state": "s", "provider": "microsoft", "failure": None,
                     "issuer": f"https://login.microsoftonline.com/{TID}/v2.0",
                     "subject": "00000000-0000-0000-66f3-3332eca7ea81", "logged_query": b""}
     assert parse_qs(idp["microsoft"].posted[0].content.decode())["code_verifier"] == [VERIFIER]
-    assert _cookie("microsoft", "s") in answer.headers["set-cookie"] and "Max-Age=0" in answer.headers["set-cookie"]
+    _dropped(answer, _cookie("microsoft", "s"))
     # 提供方拒了（error=access_denied）：不去换令牌，交给库记成 EXTERNAL_REFUSED、用掉 state
-    client.cookies.set(_cookie("microsoft", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/microsoft")
+    client.cookies.set(_cookie("microsoft", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     client.get("/oauth/microsoft/callback", params={"error": "access_denied", "state": "s"})
     assert seen["failure"] == "EXTERNAL_REFUSED" and seen["issuer"] is None and len(idp["microsoft"].posted) == 1
 
@@ -384,7 +413,7 @@ def test_a_token_that_fails_its_checks_is_handed_to_the_database_as_refused(monk
     monkeypatch.setattr(login_accounts, "external_login", callback)
     idp["google"].answer(nonce="synthetic-replayed-nonce")
     client = _client()
-    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/google")
+    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     answer = client.get("/oauth/google/callback", params={"code": "synthetic-code", "state": "s"})
     assert seen == {"failure": "EXTERNAL_REFUSED", "issuer": None, "subject": None}
     assert answer.status_code == 400 and "Google 没有确认这次登录" in answer.text
@@ -398,7 +427,7 @@ def _not_linked(monkeypatch, idp, purpose: str):
         "hold": "synthetic-hold-value"})
     idp["google"].answer()
     client = _client()
-    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/oauth/google")
+    client.cookies.set(_cookie("google", "s"), f"s.{NONCE}.{VERIFIER}", path="/")
     return client, client.get("/oauth/google/callback", params={"code": "synthetic-code", "state": "s"})
 
 
@@ -411,15 +440,15 @@ def test_an_unlinked_identity_gets_a_hold_and_the_login_page_says_logging_in_lin
     hidden = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', answer.text))
     assert hidden["client_id"] == "c" and hidden["state"] == "agent-state"
     [hold] = [value for key, value in answer.headers.multi_items()
-              if key == "set-cookie" and value.startswith(oauth_routes.HOLD + "=")]
-    assert hold.startswith(f"{oauth_routes.HOLD}=google.synthetic-hold-value;")
-    for part in ("HttpOnly", "Max-Age=600", "Path=/oauth;", "SameSite=lax", "Secure"):
+              if key == "set-cookie" and value.startswith(HOLD + "=")]
+    assert hold.startswith(f"{HOLD}=google.synthetic-hold-value;")
+    for part in ("HttpOnly", "Max-Age=600", "Path=/;", "SameSite=lax", "Secure"):
         assert part in hold + ";", part
     # 带着 hold 再开登录页：同样的提示；「不连了」清掉 hold，按钮回来
     again = client.get("/oauth/login", params={"client_id": "c"})
     assert "会把刚才的 Google 账号连到这个 world 账号" in again.text and "使用 Google 账号登录" not in again.text
     dropped = client.get("/oauth/login", params={"client_id": "c", "hold": "drop"})
-    assert f'{oauth_routes.HOLD}=""' in dropped.headers["set-cookie"] and "Max-Age=0" in dropped.headers["set-cookie"]
+    assert _dropped(dropped, HOLD).startswith(f'{HOLD}="";')
     assert "使用 Google 账号登录" in dropped.text
     assert "使用 Google 账号登录" in client.get("/oauth/login").text
 
@@ -428,7 +457,7 @@ def test_an_unlinked_identity_from_the_enroll_page_gets_the_email_only_form(monk
     client, answer = _not_linked(monkeypatch, idp, "enroll")
     assert answer.status_code == 200 and 'action="/oauth/enroll/external"' in answer.text
     assert 'value="Synthetic.Person@Example.com"' in answer.text and 'name="password"' not in answer.text
-    assert any(value.startswith(f"{oauth_routes.HOLD}=google.") for key, value in answer.headers.multi_items()
+    assert any(value.startswith(f"{HOLD}=google.") for key, value in answer.headers.multi_items()
                if key == "set-cookie")
     shown = client.get("/oauth/enroll")  # 带着 hold 再开「第一次使用」：还是只填邮箱那一版
     assert 'action="/oauth/enroll/external"' in shown.text
@@ -442,7 +471,7 @@ def test_an_unlinked_identity_from_the_enroll_page_gets_the_email_only_form(monk
     done = client.post("/oauth/enroll/external", data={**form, "email": "person@example.test"})
     assert done.status_code == 200 and "ABCD-EFGH-JKLM" in done.text and "用 Google 账号登录" in done.text
     assert seen == {"hold": "synthetic-hold-value", "provider": "google", "email": "person@example.test"}
-    assert f'{oauth_routes.HOLD}=""' in done.headers["set-cookie"]
+    assert f'{HOLD}=""' in done.headers["set-cookie"]
 
 
 def test_enrolling_with_an_identity_needs_the_hold(monkeypatch, idp):
@@ -453,7 +482,7 @@ def test_enrolling_with_an_identity_needs_the_hold(monkeypatch, idp):
     form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', client.get("/oauth/enroll").text))
     answer = client.post("/oauth/enroll/external", data={**form, "email": "person@example.test"})
     assert answer.status_code == 400 and "页面过期了" in answer.text
-    client.cookies.set(oauth_routes.HOLD, "unknown-provider.synthetic-hold", path="/oauth")
+    client.cookies.set(HOLD, "unknown-provider.synthetic-hold", path="/")
     assert client.post("/oauth/enroll/external", data={**form, "email": "person@example.test"}).status_code == 400
 
 

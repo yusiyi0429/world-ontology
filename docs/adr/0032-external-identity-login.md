@@ -117,7 +117,9 @@ ADR-0017 定了远程 MCP 用邮箱加密码登录，ADR-0023 加了飞书，ADR
   - 授权码注入走不通：回调要 start 在同一个浏览器种下的 state cookie，nonce 也在那个 cookie 里，攻击者不知道受害人那次的 state 和 nonce，换不进自己的授权码。
   - 挡不住的是写 cookie：攻击者走完自己的回调，拿到自己 hold 的明文，再设法把 `world_external_hold` 写进受害人的浏览器（兄弟子域名能写 cookie，或 http 下被中间人改写），等受害人 10 分钟内用密码或飞书登录，攻击者的身份就连上了受害人的账号。
   - 缓解：hold 10 分钟就失效；带 hold 的登录页显眼地写「会把刚才的 X 账号连到这个 world 账号」，给「不连了」，这时不出外部账号的按钮。本机演示只有本人一个浏览器。
-  - 上公网前（https）把 hold 与 state 的 cookie 改成 `__Host-` 前缀、路径 `/`，挡住兄弟子域名写 cookie，随公网安全检查一起做。
+  - 对外地址是 https 时，hold 与 state 的 cookie 用 `__Host-` 前缀、路径 `/`（`__Host-world_external_hold`、
+    `__Host-world_<家>_<state 摘要>`），浏览器只收本主机发的、带 `Secure`、不带 `Domain` 的，兄弟子域名写不进来。
+    http（本机演示）用不了这个前缀（要 `Secure`），名字和路径照决定四、决定七。2026-12-08 做，上 GCP VM 演示之前。
 - **密码锁定挡不住外部账号登录。** 同飞书。停用账号哪条路都挡。
 - **Microsoft 的 client secret 会过期。** Entra 的 client secret 最长 24 个月，到期后 Microsoft 登录答「暂时不可用」，密码登录不受影响。到期前要换文件、重启。ADR-0028 说的是 world 自己签的凭证，管不到这里。
 - **限流桶是全局一个。** 同 ADR-0023：在反向代理后面，所有来源共用 start、callback 各自每分钟 10 次。本机演示不受影响，上公网前随飞书一起修。

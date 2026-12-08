@@ -71,6 +71,17 @@ def test_bucket_matches_what_the_preflight_requires():
     assert "s3:DeleteObject" not in command and "s3:BypassGovernanceRetention" not in command
 
 
+def test_minio_init_tolerates_only_an_existing_attachment_without_grep():
+    command = SERVICES["minio-init"]["command"][0]
+    # pgsty/minio 镜像里没有 grep（2026-12-08 在 vps-tw 上实测 command -v grep 为空），只能用 sh 自己的 case
+    assert "grep" not in command
+    attach = command[command.index("mc admin policy attach"):command.index("bucket $$BUCKET ready")]
+    assert 'case "$$out" in' in attach and "*already*|*Already*) ;;" in attach
+    # 别的失败把 mc 的原话打到 stderr 再退出，不吞掉
+    assert re.search(r'\*\) echo "\$\$out" >&2; echo "policy attach failed" >&2; exit 1 ;;', attach)
+    assert "|| true" not in command
+
+
 def test_init_roles_gives_the_three_identities_what_the_preflight_checks():
     flat = " ".join(SQL.split())
     plain = "LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION"

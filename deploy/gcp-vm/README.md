@@ -59,6 +59,18 @@ PATH=~/.venvs/uv/bin:$PATH uv run --no-project --python 3.12 python deploy/world
 
 构建完镜像已在本机（`world-ontology/{runtime,worker,mcp}:v<版本>-amd64`），不用再 `docker load`。
 
+版本号没变时重建（只换了提交）：构建脚本见到同名标签会报 `TAG_ALREADY_EXISTS`。先把正在用的三个镜像另打一个
+回退标签，再删掉原标签重建，发布号换一个（vps-tw 上 2026-12-08 就是这样从 `20261208.1` 换到 `20261208.2`）：
+
+```bash
+for c in runtime worker mcp; do
+  docker tag world-ontology/$c:v<版本>-amd64 world-ontology/$c:rollback-<旧发布号>
+  docker rmi world-ontology/$c:v<版本>-amd64
+done
+```
+
+重建后在 `$D` 里 `docker compose … up -d` 换上；要退回就把回退标签打回 `v<版本>-amd64` 再 `up -d`。
+
 然后照 `deploy/offline-release/README.md`「2. 摆固定目录」「3. 首次启动」；`secrets/` 已由脚本建好，那一步的
 `mkdir … $D/secrets` 跳过（`backups`、`backup-keys` 照建）。`.env` 与这里有关的值：
 
@@ -76,6 +88,8 @@ PATH=~/.venvs/uv/bin:$PATH uv run --no-project --python 3.12 python deploy/world
 Google、Microsoft 登录：`.env` 填 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET_FILE`、`MICROSOFT_CLIENT_ID`、
 `MICROSOFT_CLIENT_SECRET_FILE`（Secret 文件 10001:0、440，见 `external.env.example` 与 ADR-0032「部署」），
 回调地址在两家后台登记成 `<对外地址>/oauth/google/callback`、`<对外地址>/oauth/microsoft/callback`。
+只配一家就只填那一家，另一家的键留空，它的 `/oauth/<家>/start` 回 404，登录页也不显示它的按钮。
+Microsoft 用个人账号建不了应用注册，要先有一个 Azure 租户（vps-tw 上目前只配了 Google）。
 
 ### 3. Caddy
 
@@ -89,6 +103,27 @@ sudo systemctl reload caddy
   整段换成 `?REDACTED`、删掉 Referer；`Cookie`、`Authorization` Caddy 默认就记成 `REDACTED`（三项都在 Caddy v2.11.9 上实测）。
 - Caddy 自己设 `X-Forwarded-For`、`X-Forwarded-Proto`，按真实来源写，客户端带来的值被覆盖（实测）。
 
+### 4. 演示 scope 与登录账号
+
+照 `deploy/world-02/provision-and-install.sh` 的外接库用法，按一份虚构公司的 spec 供给 scope、装 world、签凭证。
+输出目录要让容器里的 uid 10001 能写：
+
+```bash
+sudo install -d -m 2770 -o 10001 -g "$USER" $D/demo-out
+SRC=~/world-ontology APP=$D PROJECT=<项目名> SPEC=$D/demo-spec.json OUT=$D/demo-out CONTRACT_VERSION=world/0.3 \
+  bash ~/world-ontology/deploy/world-02/provision-and-install.sh
+```
+
+`ids.json` 里有 scope_id 和各主体的 id。之后用控制面命令（在 `$D` 里
+`docker compose --project-directory $D -p <项目名> -f compose.yaml --env-file .env run --rm --no-deps -T control <命令>`）：
+
+- `set-company-name --scope-id … --company-name … --reason …`：登录页「选公司」显示的名字。
+- `add-login-account --scope-id … --principal-id … --email … --reason …`：给某个主体建一个没有密码的登录账号。
+- 本人用 Google 登录一次，页面说「还没连到 world 账号」并显示 `issuer · subject` 两串；拿这两串跑
+  `link-external --scope-id … --email … --provider google --issuer … --subject … --reason …`。
+  那一页带着一个待连的 hold cookie，先点「不连了」清掉，再点 Google 登录，就直接进去了。
+  直接从 `/oauth/login` 登录（不是 Codex、Claude Code 发起的）会停在「已登录」页，没有要跳回的地方。
+
 ## 备份
 
 照 `deploy/offline-release/README.md`「4. 备份」：每日 `db-backup dump daily`、`prune --apply`，crontab 由本人定时刻装。
@@ -96,5 +131,4 @@ sudo systemctl reload caddy
 
 ## 没做的
 
-- ADR-0032 要求上公网前把登录的 hold cookie 改成 `__Host-` 前缀，还没改。
 - 换版：库里有数据后不要再用 `start-external.sh` 换版，做法见 `deploy/world-02/external-swap/`。

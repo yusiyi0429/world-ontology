@@ -77,10 +77,14 @@ services:
         ]}
         POLICY
         mc admin user add world "$$app_access" "$$app_secret" >/dev/null
-        # create 对同名策略是覆盖，改了桶名重跑也会更新；attach 只容忍「已经挂上」，别的失败照常报
+        # create 对同名策略是覆盖，改了桶名重跑也会更新；attach 只容忍「已经挂上」，别的失败照常报。
+        # 不靠镜像里的外部过滤命令（有的没装），用 sh 自己的 case 认那句话
         mc admin policy create world world-runtime-app /tmp/app-policy.json >/dev/null
         if ! out="$$(mc admin policy attach world world-runtime-app --user "$$app_access" 2>&1)"; then
-          echo "$$out" | grep -qi "already" || { echo "policy attach failed" >&2; exit 1; }
+          case "$$out" in
+            *already*|*Already*) ;;
+            *) echo "$$out" >&2; echo "policy attach failed" >&2; exit 1 ;;
+          esac
         fi
         echo "bucket $$BUCKET ready"
     environment:

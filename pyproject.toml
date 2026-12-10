@@ -210,6 +210,12 @@ ignore_imports = [
     "memory_service_runtime.governed.world_v03_upgrade -> memory_service_runtime.governed.world_v02_registry",
 ]
 
+# 编辑器与 Claude Code 的 pyright 插件用：按仓库自己的 .venv 解析依赖（主检出和每个工作树各有一份，由 uv sync 建）。
+# 不在 CI 里跑 pyright，这里只管导入解析。
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

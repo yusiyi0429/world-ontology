@@ -77,6 +77,7 @@ ORDINARY = [
     "Password reset emails now expire after 30 minutes.",
     "The JWT expired, so the client re-authenticated with its refresh flow.",
     "Merged PR #482 into main; ticket OPS-1193 closed.",
+    "亚太区货号 ASIAPACIFICSALES2026 本月补货 1,200 件。",
 ]
 
 

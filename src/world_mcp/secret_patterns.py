@@ -24,8 +24,9 @@ SHAPES: dict[str, re.Pattern[str]] = {
     # PEM 私钥：从头一直到对应的结尾行，没有结尾行就到末尾。
     "private_key": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*-----|\Z)", re.A),
     "jwt": re.compile(r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", re.A),
-    # 云厂商：AWS 访问密钥 id（长期 AKIA、临时 ASIA），Google API key。
-    "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", re.A),
+    # 云厂商：AWS 访问密钥 id（长期 AKIA、临时 ASIA，后 16 位是 base32 的 A-Z2-7，「ASIAPACIFICSALES2026」这类编号不算），
+    # Google API key。
+    "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[A-Z2-7]{16}\b", re.A),
     "google_api_key": re.compile(r"\bAIza[A-Za-z0-9_-]{35}", re.A),
     # GitHub 经典令牌 ghp_/gho_/ghu_/ghs_/ghr_、细粒度令牌 github_pat_，GitLab 个人令牌 glpat-。
     "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}", re.A),

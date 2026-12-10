@@ -60,6 +60,7 @@ import time
 from typing import Any, Callable, Iterable, Mapping
 from uuid import uuid4
 
+from .secret_patterns import REDACTED, redact
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 
 MODE = "WORLD_MCP_TRACING"
@@ -70,7 +71,6 @@ SERVICE_NAME = "OTEL_SERVICE_NAME"
 CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
 # 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
 BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
-REDACTED = "[redacted]"
 # 一个节点的 input、output 各自的上限（字节），超了截断（capped）。上限按 SDK 发出的 JSON（汉字转义）算：Langfuse 服务端
 # 原样入库、不截，一批 512 条最坏也在客户端 64 MiB 整批丢弃线以下（11/18 核过）。world-mcp 与 runtime-api 都用这一个数。
 LIMIT_BYTES = 64 * 1024
@@ -88,16 +88,6 @@ HOP = "转发"
 _SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
 # 键名以 tokens 结尾、值是数的是 token 计数（取上下文预算里的 estimated_tokens），不是凭证，不抹（11/19）。
 _TOKEN_COUNT = re.compile(r"(?i)tokens\Z")
-_BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
-_LANGFUSE_SECRET = re.compile(r"\bsk-lf-[A-Za-z0-9-]+")
-# world 的凭证是 token_urlsafe(48)：64 位，大小写字母和数字都有。UUID、十六进制摘要、引用与工具生成的幂等键都没有大写，不受影响。
-_LONG = re.compile(r"[A-Za-z0-9_-]{40,}")
-
-
-def _random(match: re.Match[str]) -> str:
-    text = match.group()
-    mixed = re.search("[A-Z]", text) and re.search("[a-z]", text) and re.search("[0-9]", text)
-    return REDACTED if mixed else text
 
 
 def _counted(key: str, item: Any) -> bool:
@@ -105,15 +95,15 @@ def _counted(key: str, item: Any) -> bool:
 
 
 def redacted(value: Any) -> Any:
-    """抹掉凭证一类的值：键名像凭证的整项换掉（token 计数除外，见 _counted）；字符串里的 Bearer 头、Langfuse 私钥、
-    像随机凭证的长串换掉。"""
+    """抹掉凭证一类的值：键名像凭证的整项换掉（token 计数除外，见 _counted）；字符串里像凭据的形状换掉（共用的
+    world_mcp.secret_patterns：写入侧拒收的那套形状，加 Bearer 头、赋值形、像随机凭证的长串这些宽松规则）。"""
     if isinstance(value, dict):
         return {key: REDACTED if isinstance(key, str) and _SECRET_KEY.search(key) and not _counted(key, item)
                 else redacted(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [redacted(item) for item in value]
     if isinstance(value, str):
-        return _LONG.sub(_random, _LANGFUSE_SECRET.sub(REDACTED, _BEARER.sub(REDACTED, value)))
+        return redact(value)
     return value
 
 

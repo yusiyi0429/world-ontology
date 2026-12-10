@@ -9,6 +9,7 @@ import json
 import re
 
 from .errors import GovernedError
+from .world_app_sources_guards import credential_like
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_v03_models import parse_ref
 from . import world_v03_readers
@@ -41,6 +42,9 @@ def rejection(item: SourceItem, criteria: dict[str, list[str]], now: datetime) -
     ids = criteria.get(parse_ref(item.target_ref)["object_id"]) if item.target_ref else None
     if ids is None:
         return "target_not_selected"
+    # 内容类的关里凭据排第一：一条同时有几样毛病时，重判先知道要去掉凭据（不交 null），再按判断规则改别的。
+    if credential_like(item):
+        return "credential_like"
     values = item.value if isinstance(item.value, list) else [item.value]
     lead = _CRITERION_LEAD.match((values[0] if values else None) or "")
     if ids and (lead is None or lead.group(1) not in ids):

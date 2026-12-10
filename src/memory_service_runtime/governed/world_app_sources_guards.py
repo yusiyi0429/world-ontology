@@ -2,6 +2,8 @@
 from datetime import datetime
 from uuid import UUID
 
+from world_mcp.secret_patterns import credential_shape
+
 from .errors import GovernedError
 from . import canon
 from . import world_app_sources_store as sources
@@ -47,6 +49,26 @@ def target_in_choice(conn, ctx, choice, object_id):
                          AND a.valid_from<=clock_timestamp() AND (a.valid_to IS NULL OR a.valid_to>clock_timestamp()))""",
         (ctx.scope_id, object_id, ctx.principal_id)).fetchone()
     return row is not None and (named or row["domain_id"] in domains)
+
+
+def credential_like(item) -> bool:
+    """条目的 quote、field_key、value（字符串或列表）、links 里有没有像凭据的文字：只按形状认（world_mcp.secret_patterns
+    的 SHAPES），订单号、提交号、对象引用这类长串不算（#62）。"""
+    values = item.value if isinstance(item.value, list) else [item.value]
+    return any(isinstance(text, str) and credential_shape(text) is not None
+               for text in (item.quote, item.field_key, *values, *item.links))
+
+
+def refuse_credential_like(items) -> None:
+    """不分来源的凭据关（#62）：事件只追加、改不掉，所以挡在写入之前，碰到就整条拒收、不抹掉后收下。一批在一个事务里，
+    有一条带像凭据的文字就整批不进；错误里只点名条目和 code，不回显命中的文字。本机采集走 world_app_source_capture
+    的整套接收关，这一条在里面。"""
+    rejected = [{"item_id": item.item_id, "item_version": item.item_version, "code": "credential_like"}
+                for item in items if credential_like(item)]
+    if rejected:
+        raise GovernedError("SOURCE_ITEMS_REJECTED", "Some items carry credential-like text (tokens, keys, links with "
+                            "passwords, private keys); remove the credentials, keep the facts, then resend the batch.",
+                            status=422, details={"rejected": rejected})
 
 
 def assert_source_history(choice, source_ready_at):

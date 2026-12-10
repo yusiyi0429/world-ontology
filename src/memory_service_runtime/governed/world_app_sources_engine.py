@@ -12,7 +12,7 @@ from .models import ActionRequest
 from .task_quality import repair_fields
 from .task_writeback_models import PrepareChange, VerifyTaskChange
 from .world_app_tasks import TaskRequest, prepare_task
-from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person, target_in_choice
+from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, refuse_credential_like, require_source_person, target_in_choice
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_app_requests_record import readback_record
@@ -178,6 +178,7 @@ def clarify_import(import_id, body, token):
             ):
                 raise GovernedError("INVALID_REQUEST", "Clarification cannot replace known source facts or approved placement.")
         item = SourceItem.model_validate({**original, **patch})
+        refuse_credential_like([item])  # 补上的 quote 等也进条目（#62）
         payload = {**current["payload"], "original_item": current["payload"].get("original_item", original),
             "item": item.model_dump(mode="json"), "clarification": patch}
         for key in ("pending", "handler", "retryable", "resume_status"):
@@ -201,10 +202,13 @@ def receive_increment(selection_id, body, token, *, correction=None):
             raise GovernedError("SOURCE_SCOPE_MISMATCH", "The source identity or originating company does not match the selected destination.", status=403)
         if choice.version_scope == "selected_snapshot" and choice.selected_snapshot != increment.snapshot_version:
             raise GovernedError("SOURCE_VERSION_NOT_SELECTED", "This source snapshot was not selected for transfer.", status=403)
+        # 已收下的同一版本原样重放不再过关：它当时过了，之后目标的验收条目变了也不该让它卡住。
+        fresh = [item for item in increment.items
+                 if sources.received(conn, ctx, _import_key(selection_id, body.selection_version, item)) is None]
         if capture.is_local_capture(choice.source.source_id):
-            # 已收下的同一版本原样重放不再过关：它当时过了，之后目标的验收条目变了也不该让它卡住。
-            capture.refuse_unfit(conn, ctx, choice, [item for item in increment.items if sources.received(
-                conn, ctx, _import_key(selection_id, body.selection_version, item)) is None], datetime.now(timezone.utc))
+            capture.refuse_unfit(conn, ctx, choice, fresh, datetime.now(timezone.utc))
+        else:
+            refuse_credential_like(fresh)  # 凭据关不分来源（#62）；本机采集的在上面整套关里
         metadata = {"source": choice.source.model_dump(mode="json"), "snapshot_version": increment.snapshot_version,
                     "received_at": datetime.now(timezone.utc).isoformat(),
                     "source_ready_at": increment.source_ready_at and increment.source_ready_at.isoformat(),

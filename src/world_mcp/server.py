@@ -65,6 +65,7 @@ from world_cli import update, user_agent
 from world_cli.cli import AUTO, scope_contract
 
 from . import toolsets, tracing
+from .annotations import tool_annotations
 from .read_content import _UUID, _content, _event_ids
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from .tracing import Span, Tracer
@@ -436,7 +437,8 @@ class WorldTools:
         self.tracer, self.channel, self.principal_name = tracer or Tracer(), channel, principal_name
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
-        return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema)
+        return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema,
+                                                       annotations=tool_annotations(self.face, name))
                                             for name, (description, schema) in self.face.tools.items()])
 
     def client(self, ctx: ServerRequestContext) -> dict[str, str] | None:

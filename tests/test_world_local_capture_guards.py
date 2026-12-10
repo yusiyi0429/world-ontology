@@ -8,12 +8,21 @@ from uuid import uuid4
 import pytest
 
 from memory_service_runtime.governed import world_app_source_capture as capture
+from memory_service_runtime.governed.errors import GovernedError
+from memory_service_runtime.governed.world_app_sources_guards import refuse_credential_like
 from memory_service_runtime.governed.world_app_sources_models import SourceItem
 
 
 NOW = datetime(2026, 11, 17, 4, 0, tzinfo=timezone.utc)
 TASK = str(uuid4())
 MISSION = str(uuid4())
+# 凭据样例在运行时拼出来，源码里不出现完整的形状（免得推送被 secret scanning 拦下）。
+ALNUM = "A1b2C3d4E5f6G7h8"
+GITHUB = "gh" + "p_" + ALNUM * 2 + "I9j0"
+MODEL_KEY = "sk" + "-proj-" + ALNUM * 2
+JWT = "ey" + "JhbGciOiJIUzI1NiJ9" + ".ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0" + "." + ALNUM * 2
+DSN = "postgres" + "://report:" + "S3cret" + "pass@db.example.com/sales"
+PEM = "-----BEGIN " + "OPENSSH PRIVATE" + " KEY-----"
 
 
 def _item(**changes):
@@ -41,6 +50,14 @@ CRITERIA = {TASK: ["c-1", "c-2"], MISSION: []}
     ({"quote": "Saved under /Users/someone/project/notes.md"}, "local_path"),
     ({"value": "【c-2】Wrote C:\\work\\out.txt"}, "local_path"),
     ({"field_key": "~/notes"}, "local_path"),
+    ({"quote": f"部署令牌是{GITHUB}，已换"}, "credential_like"),
+    ({"quote": f"私钥贴在这：\n{PEM}"}, "credential_like"),
+    ({"value": f"【c-1】Synthetic check passed with Bearer {ALNUM * 2}"}, "credential_like"),
+    ({"value": ["【c-1】Synthetic check passed.", f"报表库 {DSN}"]}, "credential_like"),
+    ({"field_key": f"state/{MODEL_KEY}"}, "credential_like"),
+    ({"links": [f"https://example.com/callback?state={JWT}"]}, "credential_like"),
+    # 内容类的关里凭据排第一：没以条目开头又带凭据的，先说凭据。
+    ({"value": f"Synthetic progress without its criterion, key {MODEL_KEY}"}, "credential_like"),
 ])
 def test_an_unfit_local_capture_item_is_refused_with_the_components_reason(changes, code):
     assert capture.rejection(_item(**changes), CRITERIA, NOW) == code
@@ -52,9 +69,24 @@ def test_an_unfit_local_capture_item_is_refused_with_the_components_reason(chang
     {"target_ref": f"{MISSION}@1", "field_key": "record/progress", "value": "A Mission fact without criteria."},
     {"quote": "user: one line only"},
     {"quote": "Ran /usr/bin/jq on the synthetic file."},
+    {"quote": f"Merged at commit {'3f9c2a7e' * 5}; order SO-20261211-000873, ref {TASK}@3, event:{uuid4()}."},
+    {"quote": "用 Bearer 凭证调用接口，Bearer token 过期了；sk- 开头的 key 不贴进来。",
+     "links": ["https://example.com/reports/q4?view=full&page=2"]},
 ])
 def test_a_fit_item_passes(changes):
     assert capture.rejection(_item(**changes), CRITERIA, NOW) is None
+
+
+def test_the_credential_guard_for_every_source_names_the_items_without_echoing_the_text():
+    clean, leaked = _item(item_id=f"entry-{'1' * 64}"), _item(item_id=f"entry-{'2' * 64}", quote=f"令牌 {GITHUB}")
+    refuse_credential_like([clean])
+    with pytest.raises(GovernedError) as refused:
+        refuse_credential_like([clean, leaked])
+    assert (refused.value.code, refused.value.status) == ("SOURCE_ITEMS_REJECTED", 422)
+    body = refused.value.body()
+    assert body["error"]["rejected"] == [{"item_id": leaked.item_id, "item_version": leaked.item_version,
+                                          "code": "credential_like"}]
+    assert GITHUB not in str(body) and "local capture" not in body["error"]["message"]
 
 
 def test_only_local_capture_sources_are_guarded():

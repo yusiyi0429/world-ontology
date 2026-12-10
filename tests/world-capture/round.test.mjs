@@ -266,6 +266,36 @@ test('world 拒了一条（422 SOURCE_ITEMS_REJECTED）：这一轮只送一次�
   assert.deepEqual(queue(s, 'claude'), []);
 });
 
+test('world 以 credential_like 拒了一条：下一轮带着这个 code 重判，提示里要求去掉凭据后重交，改好的那份送出被收下', t => {
+  const s = sandbox(t);
+  transcript(s, 'claude', [['user', '里程碑A 已完成'], ['user', '里程碑B 已完成']]);
+  hook(s, { event: 'Stop' });
+  const [a, b] = queue(s, 'claude').map(e => e.value).sort((x, y) => x.text < y.text ? -1 : 1);
+  // 凭据样例在运行时拼出来，源码里不出现完整的形状（免得推送被 secret scanning 拦下）。
+  const token = 'gh' + 'p_' + 'A1b2C3d4E5f6G7h8'.repeat(2) + 'I9j0';
+  world(s, { decide: { 里程碑A: MILESTONE, 里程碑B: item(`【ac-1】里程碑B 完成，部署令牌 ${token}`) },
+    reject: { [key(b)]: 'credential_like' } });
+  hook(s);
+  assert.equal(worldState(s).imports.length, 0, '一批在一个事务里，有一条不合格就整批不进');
+  assert.deepEqual(resultFile(s, key(b)).rejected.map(r => r.code), ['credential_like']);
+  clearCalls(s);
+  const fixed = item('【ac-1】里程碑B 完成（实测）');
+  world(s, { decide: { 里程碑A: MILESTONE }, fix: { credential_like: fixed } });
+  ageRounds(s, 31);
+  hook(s);
+  const [, judge] = calls(s);
+  assert.equal(judge.kind, 'judge');
+  assert.deepEqual(judged(judge).map(e => [e.text, e.rejected]), [[b.text, 'credential_like']]);
+  assert.match(judge.stdin, /`credential_like` 是去掉凭据后重交/, '重判的提示里写明去掉凭据后重交，不交 null');
+  const { imports } = worldState(s);
+  assert.deepEqual(imports.map(row => key(row.item)).sort(), [key(a), key(b)].sort(), '改好的那份与 A 一起被收下');
+  assert.equal(imports.find(row => key(row.item) === key(b)).item.value, fixed.value);
+  assert.ok(!JSON.stringify(imports).includes(token));
+  assert.deepEqual(delivered(s, 'claude').map(l => [l.item_id, l.status]).sort(),
+    [[a.item_id, 'imported'], [b.item_id, 'imported']].sort());
+  assert.deepEqual(queue(s, 'claude'), []);
+});
+
 test('IDEMPOTENCY_CONFLICT：world 已有这个版本的另一份内容；下一轮先读回导入，找到的记进 delivered，其余照常送', t => {
   const s = sandbox(t);
   transcript(s, 'claude', [['user', '里程碑A 已完成'], ['user', '里程碑C 已完成']]);

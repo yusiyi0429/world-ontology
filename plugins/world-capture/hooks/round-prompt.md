@@ -24,7 +24,7 @@
 2. 按判断规则给每条候选交一个结果：null 或有限 SourceItem 字段。`key` 代表这一条候选（规则里说的 item_id、item_version 就是它）；字段里不放 `key`、`item_id`、`item_version`、`locator`，启动脚本会按条目补上。`text` 里的「[中间省略 N 字]」是启动脚本截掉的部分，不是原文。
 3. 每条条目（候选和前后文）都带 `reported_at`。原文里的相对时间、钟点，按写明它的那一条的 `reported_at` 在「时区」里换算。
 4. 「目标」是本人所选的 Task、Mission，每项有 `ref`、`field_key`、`criteria[]`、`recorded`，用法见判断规则。`recorded` 是 world 里已记的事实，「本轮已交出」是这一轮前几批已经交出的结论：同一件事已经在这两处出现过的，交 null，不再交一次。
-5. 带 `rejected` 的候选，上次送出时 world 按这个 code 拒了：`occurred_at_missing` 缺事实时刻，`target_not_selected` 没有目标或目标不在所选范围，`criterion_unlinked` 没以所选目标的 `【<criteria id>】` 开头，`conversation_copy` 像整段对话，`local_path` 带本机路径，`invalid_increment` 字段越界或事实时刻晚于现在。按判断规则改好，拿不准就交 null。
+5. 带 `rejected` 的候选，上次送出时 world 按这个 code 拒了：`occurred_at_missing` 缺事实时刻，`target_not_selected` 没有目标或目标不在所选范围，`criterion_unlinked` 没以所选目标的 `【<criteria id>】` 开头，`conversation_copy` 像整段对话，`local_path` 带本机路径，`credential_like` 带像凭据的文字（令牌、密钥、带密码的链接、私钥），`invalid_increment` 字段越界或事实时刻晚于现在。按判断规则改好，拿不准就交 null。`credential_like` 是去掉凭据后重交：凭据以外的事实照记，不要因为带过凭据就交 null。
 
 最后只回一个 JSON 对象，不加说明，不加代码块。每条候选一个结果，`key` 原样照抄；前后文不交结果：
 

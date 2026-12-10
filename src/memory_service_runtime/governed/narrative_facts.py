@@ -11,6 +11,8 @@ import json
 import re
 from uuid import UUID
 
+from world_mcp.secret_patterns import redact
+
 from . import db, delivery, protocol, readers
 from .errors import GovernedError
 
@@ -19,7 +21,6 @@ CANDIDATE_LIMIT = 200
 REFERENCE_LIMIT = 1000
 _SENSITIVE_KEY = re.compile(r"(?:token|secret|password|credential|authorization|api.?key|access.?key|private.?key|cookie|signed.?url)", re.I)
 _PRIVATE_LOCATION = re.compile(r"(?:s3|https?|postgres(?:ql)?|file)://\S+|\bgov/[\w./-]+", re.I)
-_SECRET_TEXT = re.compile(r"\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]{12,}|\b(?:api[_ -]?key|token|password|secret)\s*[:=]\s*\S+", re.I)
 _PAYLOAD_FIELDS = {
     "title", "description", "statement", "outcome_statement", "terms", "summary",
     "metric_id", "value", "unit", "acceptance_criteria", "due_at", "submission_seq",
@@ -36,7 +37,7 @@ def _safe(value):
     if isinstance(value, (list, tuple)):
         return [_safe(item) for item in value]
     if isinstance(value, str):
-        return _SECRET_TEXT.sub("[redacted]", _PRIVATE_LOCATION.sub("[private location]", value))
+        return redact(_PRIVATE_LOCATION.sub("[private location]", value))
     return db.jsonable(value)
 
 

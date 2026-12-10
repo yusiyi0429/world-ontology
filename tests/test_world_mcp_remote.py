@@ -535,6 +535,19 @@ def test_codex_shows_every_tool_description_whole(world) -> None:
     assert not over, over
 
 
+def test_tools_list_tells_the_client_which_tools_only_read_and_which_writes_may_destroy(world) -> None:
+    """#64：客户端经 tools/list 收到的标注。只读不标破坏性；写工具都标 readOnlyHint false，撤销来源选择会破坏、
+    保存工作项不会；谁都不标 openWorldHint（取缺省值，Codex 对写工具照样弹确认）。"""
+    api, public, _ = world
+    api.notifications = "unverified"
+    _, tools = anyio.run(lambda: _listing(public))
+    shown = {tool.name: tool.annotations.model_dump(by_alias=True, exclude_none=True) for tool in tools}
+    assert shown["world_get_object"] == {"readOnlyHint": True}
+    assert shown["world_app_sources_revoke"] == {"readOnlyHint": False, "destructiveHint": True}
+    assert shown["world_app_save_work_item"] == {"readOnlyHint": False, "destructiveHint": False}
+    assert not [name for name, hints in shown.items() if "openWorldHint" in hints]
+
+
 def test_no_toolsets_or_all_lists_every_tool_and_toolsets_narrow_the_list_by_query_or_header(world) -> None:
     api, public, _ = world
     api.notifications = "unverified"

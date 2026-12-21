@@ -27,7 +27,7 @@ umask 077
 
 JQ=${WORLD_CAPTURE_JQ:-/usr/bin/jq}
 # 后台轮的 world 连接：服务名 world 和地址要与 world 插件的 mcp.json 逐字一致，令牌按这两样找。
-WORLD_URL=https://world.example.com/app/mcp
+WORLD_URL=https://world.iamyoshi.com/app/mcp
 # 一轮的硬时限（秒）。判断、送出、回执各次调用的时限按它的比例算，锁比它再老 LOCK_MARGIN 秒就当持锁的进程已不在。
 ROUND_LIMIT=${WORLD_CAPTURE_ROUND_LIMIT:-1200}
 case "$ROUND_LIMIT" in "" | *[!0-9]*) ROUND_LIMIT=1200 ;; esac

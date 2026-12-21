@@ -1,6 +1,6 @@
 # world-capture 插件
 
-工程包版本：0.2.0。待填 起去掉旧前缀：本机目录改为 `~/.world/capture`、环境变量改为 `WORLD_CAPTURE_*`、只认 `world-daily` 这个日进展技能名，二进制随之重编。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，0.2.0 时行为与 0.1.7 相同，之后有意改的行为列在 `tests/world-capture/README.md`。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮：先经 world 插件的连接读所选目标，再不带任何工具按会话判断，最后经同一个连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.3.0。0.3.0 起连接 `https://world.iamyoshi.com`；判断调用失败时先发探针分清原因，一条坏数据不再卡住整个队列；状态文件替换失败时有限次重试；后台提示词写明带凭据（`credential_like`）和照抄（`duplicate_fact`）两种拒收怎么改；去掉旧前缀：本机目录改为 `~/.world/capture`、环境变量改为 `WORLD_CAPTURE_*`、只认 `world-daily` 这个日进展技能名，二进制随之重编。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，0.2.0 时行为与 0.1.7 相同，之后有意改的行为列在 `tests/world-capture/README.md`。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮：先经 world 插件的连接读所选目标，再不带任何工具按会话判断，最后经同一个连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
@@ -205,7 +205,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
   -c tools.experimental_request_user_input.enabled=false -c agents.enabled=false -c features.goals=false \
   -c features.sleep_tool=false -c features.image_generation=false -c features.tool_suggest=false -c features.apps=false \
   -c cloud.skills.enabled=false -c features.code_mode=false \
-  -c mcp_servers.world.url="https://world.example.com/app/mcp" -c mcp_servers.world.enabled_tools=[<这次的工具>] \
+  -c mcp_servers.world.url="https://world.iamyoshi.com/app/mcp" -c mcp_servers.world.enabled_tools=[<这次的工具>] \
   -c mcp_servers.world.default_tools_approval_mode="approve" -c mcp_servers.world.required=true \
   -c mcp_servers.world.omit_tools_from=["deferred","code_mode"] --json -
 ```

@@ -2,7 +2,7 @@
   "mcpServers": {
     "world": {
       "type": "http",
-      "url": "https://world.example.com/app/mcp"
+      "url": "https://world.iamyoshi.com/app/mcp"
     }
   }
 }

@@ -62,8 +62,8 @@ def test_cross_year_loads_each_year_once(selector):
     selector.urlopen.side_effect = response_for
     assert selector.select_dates(date(2026, 1, 4))["previous_workday"] == "2025-12-31"
     assert [call.args[0] for call in selector.urlopen.call_args_list] == [
-        "https://calendar.example.com/static/holiday-cn/2026.json",
-        "https://calendar.example.com/static/holiday-cn/2025.json",
+        "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/2026.json",
+        "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/2025.json",
     ]
 
 

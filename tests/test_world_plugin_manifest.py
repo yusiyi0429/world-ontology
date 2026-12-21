@@ -77,7 +77,7 @@ def test_one_mcp_server_key_world_in_every_config_and_all_point_at_one_url():
     configs = {name: _servers(PLUGIN / name) for name in (".mcp.json", "mcp.json")}
     for name, servers in configs.items():
         assert list(servers) == ["world"], f"{name} 的服务键必须是 'world'：改键会让所有成员重新登录一次，要改先通知成员"
-    assert {servers["world"]["url"] for servers in configs.values()} == {"https://world.example.com/app/mcp"}
+    assert {servers["world"]["url"] for servers in configs.values()} == {"https://world.iamyoshi.com/app/mcp"}
 
 
 def test_only_the_agent_plugins_config_codex_reads_selects_the_default_toolsets():

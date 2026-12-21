@@ -3,7 +3,7 @@
   "mcpServers": {
     "world": {
       "type": "streamable-http",
-      "url": "https://world.example.com/app/mcp",
+      "url": "https://world.iamyoshi.com/app/mcp",
       "headers": { "X-World-Toolsets": "default" }
     }
   }

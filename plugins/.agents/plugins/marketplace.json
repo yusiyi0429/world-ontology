@@ -1,6 +1,6 @@
 {
   "name": "world",
-  "interface": { "displayName": "ExampleOrg world" },
+  "interface": { "displayName": "world" },
   "plugins": [
     {
       "name": "world",

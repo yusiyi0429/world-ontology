@@ -12,8 +12,8 @@
 
 新建任务设为**每个自然日**在原定时刻触发，是否收集和写入由 SKILL.md 第 0 步的 `collect_sessions.py --select-dates`（实现位于 `scripts/select_dates.py`）决定。这样周末调休的工作日也会运行；只选周一到周五会漏掉它们。已有任务保留本人选定的时刻，使用 `cn` 的要把触发频率从周一至周五改为每天，再核对任务提示与选日结果。
 
-- 默认 `work_calendar: cn`，日历来自 `https://calendar.example.com/static/holiday-cn/<年份>.json`。已核对 2026 年响应：`year` 是年份，`days` 是例外日期列表；每项的 `date` 是 `YYYY-MM-DD`，`isOffDay: true` 表示放假，`false` 表示调休上班。没列出的日期按周一至周五工作、周末休息。跨年回看取对应年份，不拿一年的表套用下一年。
-- 2026-10-23 实测：`2026.json` 可读，`2025.json` 返回 404。跨年需要的年份未提供时会停止并指出缺表地址，请日历维护人补齐；其他年份是否可用也要按实际响应判。
+- 默认 `work_calendar: cn`，日历来自 `https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/<年份>.json`（公开项目 `NateScarlet/holiday-cn`，按国务院放假通知整理）。已核对 2026 年响应：`year` 是年份，`days` 是例外日期列表；每项的 `date` 是 `YYYY-MM-DD`，`isOffDay: true` 表示放假，`false` 表示调休上班。没列出的日期按周一至周五工作、周末休息。跨年回看取对应年份，不拿一年的表套用下一年。
+- 2026-12-22 实测：`2025.json`、`2026.json`、`2027.json` 都可读。跨年需要的年份还没有时会停止并指出缺表地址；其他年份是否可用按实际响应判。
 - 国内放假照常工作的个人配置用 `work_calendar: weekdays`，保留原有周一至周五节奏，选日不依赖国内日历接口。已经在用 `weekdays` 的人，既有周一至周五定时可以保留。配置在 `~/.world/daily.json`，不要把个人例外改成全体规则。
 - 明确指定 `--date` 的补写直接用该日期。默认日历获取或校验失败时，脚本停止并报错；不把未知日期当休息日，也不悄悄退回忽略节假日的规则。选日继续使用收集脚本的命令入口，只加 `--select-dates`；手动跑通时一并核对这一模式，无须增加 world 写工具。
 

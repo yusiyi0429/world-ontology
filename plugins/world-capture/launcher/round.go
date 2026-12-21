@@ -19,7 +19,7 @@ import (
 )
 
 // 后台轮的 world 连接：服务名 world 和地址要与 world 插件的 mcp.json 逐字一致，令牌按这两样找。
-const worldURL = "https://world.example.com/app/mcp"
+const worldURL = "https://world.iamyoshi.com/app/mcp"
 
 // 锁比一轮的硬时限再老这么多秒，就当持锁的进程已经不在了。
 const lockMargin = 600

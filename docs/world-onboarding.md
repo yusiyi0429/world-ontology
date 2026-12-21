@@ -1,14 +1,14 @@
 # 接入 world：本人应用插件
 
-日常默认使用本人应用插件，地址 `https://world.iamyoshi.com/app/mcp`。服务保存试用中的真实经营记录；能读写什么由本人身份与当前权限判定。完整接入方式及实际验证范围见 [world 插件指南](../plugins/world/README.md)。老入口里远程 `/mcp` 2026-11-18 起已下线，本机 MCP 和两个老技能 2026-11-20 18:00（UTC+8）起下线，见本页最后一节。
+日常默认使用本人应用插件，地址 `https://world.iamyoshi.com/app/mcp`。这是个人维护的演示服务，里面是虚构数据；能读写什么由本人身份与当前权限判定。完整接入方式及实际验证范围见 [world 插件指南](../plugins/world/README.md)。老入口里远程 `/mcp` 2026-11-18 起已下线，本机 MCP 和两个老技能 2026-11-20 18:00（UTC+8）起下线，见本页最后一节。
 
 ## 零、日常默认：本人应用插件
 
-从公开仓库 `yusiyi0429/world-plugin` 安装 world 插件，装法见下文「装插件，登录一次，核对身份」；也可在宿主 MCP 连接界面添加 HTTP/Streamable HTTP 地址 `https://world.iamyoshi.com/app/mcp`，选择 Authenticate。首次登录由管理员私密提供设密码邀请码；密码、邀请码和令牌不进入聊天。
+从公开仓库 `yusiyi0429/world-plugin` 安装 world 插件，装法见下文「装插件，登录一次，核对身份」；也可在宿主 MCP 连接界面添加 HTTP/Streamable HTTP 地址 `https://world.iamyoshi.com/app/mcp`，选择 Authenticate。还没有账号的，在登录页点「第一次使用」拿配对码交给管理员开通，或者用管理员私下给的邀请码设密码；密码、邀请码和令牌不进入聊天。
 
 登录页要点：
 
-- 第一次用，点「用管理员给的邀请码设密码」，设一个至少 8 个字符的密码。以后换电脑、换客户端，或者凭证被吊销了，都在登录页填邮箱和密码。登录签出的凭证不过期（ADR-0028）。
+- 第一次用、手上有邀请码的，点「用管理员给的邀请码设密码」，设一个至少 8 个字符的密码。以后换电脑、换客户端，或者凭证被吊销了，都在登录页填邮箱和密码。登录签出的凭证不过期（ADR-0028）。
 - 授权码要送到的不是本机地址时（例如在 Claude 桌面端的连接器里点「验证身份」，地址是 `claude://claude.ai`），输完密码会多一张确认页，写着要送到的地址。认得就点「允许」，页面显示「授权成功」，连接在应用里完成；地址不认识，或者这次登录不是你自己在 Agent 里发起的，点「拒绝」。
 - 连续输错 10 次密码会锁 15 分钟。忘了密码，找管理员再签一个码重设。
 - 登录页上有「使用 Google 账号登录」的，可以用它代替密码。已有 world 账号、第一次用时页面会说「还没连到 world 账号」，照提示用邮箱和密码登录一次就连上。还没有账号的，点「第一次使用」，把页面给的配对码交给管理员开通。
@@ -27,7 +27,7 @@
 - Claude Code：`claude plugin install world --marketplace yusiyi0429/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，运行 `claude mcp login plugin:world:world` 登录一次（会打开浏览器）。
 - Codex：`codex plugin marketplace add yusiyi0429/world-plugin`，再 `codex plugin add world@world`（也可以在 `/plugins` 里装）。重启 Codex，运行 `codex mcp login world` 登录一次（会打开浏览器）。
 - 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@world-local`，再 `claude plugin marketplace remove world-local`。
-- 登录填邮箱、密码，选公司。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.iamyoshi.com/v1/health`。
+- 用 Google 账号或邮箱密码登录，选公司。还没有账号的，按上文先开通。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.iamyoshi.com/v1/health`。
 
 ## 写日报和日终查漏要 Python
 

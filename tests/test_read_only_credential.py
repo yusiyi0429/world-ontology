@@ -31,7 +31,7 @@ WHOAMI = {"principal": {"principal_id": str(uuid4()), "display_name": "只读助
           "credential": {"access_level": "read", "expires_at": None, "last_used_at": NOW, "last_used_client": "world-mcp"},
           "scope": {"scope_id": str(uuid4()), "tenant_id": "tenant", "company_id": "company", "company_name": None},
           "assignments": [{"domain_id": str(uuid4()), "domain_name": "增长", "role": "AGENT", "valid_to": None}],
-          "service": {"version": "0.12.6", "build": None}}
+          "service": {"version": "0.13.0", "build": None}}
 
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
 REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",

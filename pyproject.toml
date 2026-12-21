@@ -1,6 +1,6 @@
 [project]
 name = "world-ontology"
-version = "0.12.6"
+version = "0.13.0"
 description = "Standalone governed Memory Service for World clients"
 requires-python = ">=3.12"
 dependencies = [

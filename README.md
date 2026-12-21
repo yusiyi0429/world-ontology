@@ -44,7 +44,7 @@ API 与 Worker 用应用角色连库，迁移（`uv run world-migrate`）与控�
 | 入口 | 给谁用 | 做什么 |
 | --- | --- | --- |
 | HTTP（`/v1/world/*`、`/v1/actions`、`/v1/objects*`、`/v1/context-packs`） | 下游业务应用、脚本 | Bearer 凭证；一人一枚本人凭证，另有只读凭证（只能读、能取上下文） |
-| world 插件（远程 MCP `/app/mcp`） | 成员的 Agent（Codex、Claude Code 等） | 邮箱加密码经 OAuth 登录；对话里准备并核对普通事实、审阅并应用一处 Task 改动、办有限的个人动作（门、创建、指派、开始、交付、委托的登记与撤销等）；工作项跨 Agent 保存与恢复；获准来源（会议结论、工作交接、本机会话）按增量归位到准确 Task，来源更正与覆盖可查。见[接入包](plugins/world/README.md)、[接入说明](docs/world-onboarding.md) |
+| world 插件（远程 MCP `/app/mcp`） | 成员的 Agent（Codex、Claude Code 等） | 邮箱加密码或 Google、Microsoft 账号（配了才有）经 OAuth 登录；对话里准备并核对普通事实、审阅并应用一处 Task 改动、办有限的个人动作（门、创建、指派、开始、交付、委托的登记与撤销等）；工作项跨 Agent 保存与恢复；获准来源（会议结论、工作交接、本机会话）按增量归位到准确 Task，来源更正与覆盖可查。见[接入包](plugins/world/README.md)、[接入说明](docs/world-onboarding.md) |
 | 命令行 `world`、`world-gate`、`world-task-writeback` | 维护方 | [命令行](docs/world-cli.md)；`world update` 从服务取它在跑的版本 |
 | world-capture 插件（本机采集） | 愿意让本机会话持续进入 world 的人 | 钩子、后台轮与子命令由一个 Go 启动程序跑（[ADR-0026](docs/adr/0026-capture-launcher-in-go.md)）。钩子每轮读本会话新增的记录，先过一道规则，再按会话分组做不带工具的判断，最后经 world 插件的连接送出；每周另抽已挡下与判成 null 的条目复核（[ADR-0025](docs/adr/0025-capture-judge-by-session.md)）。见 [`plugins/world-capture`](plugins/world-capture/README.md) 与 [ADR-0024](docs/adr/0024-capture-in-world-plugin.md) |
 
@@ -58,7 +58,7 @@ API 与 Worker 用应用角色连库，迁移（`uv run world-migrate`）与控�
 - **忙与不可用分开**：等栅栏超时、语句超时、连接池借满回 503 `SERVICE_BUSY` 并带 `Retry-After`，什么都没提交；调用方照说明重试，写入沿用原幂等键。
 - **Worker**：持久任务队列（租约、重试、心跳），任务类型是白名单；外部效果在执行时重新校验当前授权。
 - **控制面** `world-control`：只认迁移所有者身份，单事务、失败全回滚。装 profile、登记与策略，签发、轮换与吊销凭证和邀请码，停写，把 scope 从 0.2 原地升到 0.3，配置服务来源，以及结构核心的两条命令 `install-structure-policy`、`structure-apply`（名册与域的改动按[结构规则](docs/adr/0022-structure-management-by-authorized-people.md)办，改前改后都留历史；暂不开 HTTP）。
-- **追踪（默认关）**：world-mcp（`WORLD_MCP_TRACING=langfuse`）与 runtime-api（`WORLD_RUNTIME_API_TRACING=langfuse`）可各自把调用记到自建的 Langfuse，trace id 跟着 `X-Request-ID` 走。凭证先抹、私钥只从文件读、单值有截断上限；读请求按 `WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE` 抽样，失败与慢请求全记。trace 里会有调用主体的显示名与请求正文，开启前要定好谁能看、留多久：记什么、不记什么见 [world 插件指南](plugins/world/README.md#world-调用会记进-langfuse)，按天汇总后删除见 [`scripts/langfuse_daily/`](scripts/langfuse_daily/README.md)，环境变量见[部署文件](deploy/offline-release/compose.external.yaml)。
+- **追踪（默认关）**：world-mcp（`WORLD_MCP_TRACING=langfuse`）与 runtime-api（`WORLD_RUNTIME_API_TRACING=langfuse`）可各自把调用记到自建的 Langfuse，trace id 跟着 `X-Request-ID` 走。凭证先抹、私钥只从文件读、单值有截断上限；读请求按 `WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE` 抽样，失败与慢请求全记。trace 里会有调用主体的显示名与请求正文，开启前要定好谁能看、留多久：记什么、不记什么见 [`src/world_mcp/tracing.py`](src/world_mcp/tracing.py) 顶部说明，按天汇总后删除见 [`scripts/langfuse_daily/`](scripts/langfuse_daily/README.md)，环境变量见[部署文件](deploy/offline-release/compose.external.yaml)。
 
 ### 兼容入口
 
@@ -75,7 +75,7 @@ API 与 Worker 用应用角色连库，迁移（`uv run world-migrate`）与控�
 
 ## 部署与发布
 
-- **版本**：当前源码版本 0.12.6（`pyproject.toml`），[发布说明](docs/releases/v0.12.6.md)，历史版本见 [docs/releases/](docs/releases/)。tag、包版本、离线包与镜像标签用同一个版本号。本仓库暂未发布 GitHub Release，需要离线包时按下面的做法从源码构建。
+- **版本**：当前源码版本 0.13.0（`pyproject.toml`），[发布说明](docs/releases/v0.13.0.md)，历史版本见 [docs/releases/](docs/releases/)。tag、包版本、离线包与镜像标签用同一个版本号。本仓库暂未发布 GitHub Release，需要离线包时按下面的做法从源码构建。
 - **改名**：2026-11 起命令、包、模块、环境变量、镜像与协议 id 都用 `world` 前缀，迁移与契约随之原地改写、钉定哈希重算；改名前建的库不能用现在的代码升级，只能新建（[ADR-0031](docs/adr/0031-rename-prefix-in-place.md)）。
 - **离线包**：每个架构一个，只含两个镜像 `world-ontology/runtime`、`world-ontology/worker`（API 镜像自带备份用的 PostgreSQL 17 客户端，另有一个名字 `world-ontology/mcp` 只给 world-mcp 用）和外接版部署文件，另附 wheel、sdist、`SHA256SUMS` 与 manifest。库与对象存储由使用方提供（[ADR-0019](docs/adr/0019-world-external-database.md)），下游业务应用与宿主机 Nginx 不在包内。做法见[离线包](deploy/offline-release/README.md)。迁移只追加，升级后要跑 `db-admin grants` 与 `verify`；根目录没有可直接投产的 Compose。
 - **实例脚本**：[deploy/world-02/](deploy/world-02/README.md) 是 world 实例的部署、加域、加主体与调角色脚本和 env 样例，换版用[外接版换版套件](deploy/world-02/external-swap/README.md)（`.env` 按 digest 引用镜像）。文中的地址都是 `world.example.com` 一类占位。正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)）。

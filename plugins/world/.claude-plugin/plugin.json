@@ -1,8 +1,8 @@
 {
   "name": "world",
-  "version": "0.12.9",
+  "version": "0.13.0",
   "description": "连接 world、查询和记录工作，选择获准来源归位 Task，逐项办理本人操作并跨 Agent 恢复。",
-  "author": { "name": "ExampleOrg" },
+  "author": { "name": "yusiyi0429" },
   "skills": "./skills/",
   "mcpServers": "./.mcp.json"
 }

@@ -13,16 +13,16 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.9.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.13.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。成员日常从公开仓库安装（见下节），ZIP 是公开仓库还没验证通过时的兜底。
 
 ### 发布到公开仓库
 
-成员把公开仓库 `example-org/world-plugin` 加成一次插件市场（市场名 `world`），之后新版本自动到达，不再发 ZIP。公开仓库的根目录就是本仓库的 `plugins/`：两份市场清单（`.claude-plugin/marketplace.json` 给 Claude Code，`.agents/plugins/marketplace.json` 给 Codex）、公开 README（成员的安装步骤）、`LICENSE`、`world/` 和 `world-capture/` 都在里面，随普通 PR 评审。公开仓库只接受脚本生成的提交，不要在那里直接改，下次发布会覆盖。
+成员把公开仓库 `yusiyi0429/world-plugin` 加成一次插件市场（市场名 `world`），之后新版本自动到达，不再发 ZIP。公开仓库的根目录就是本仓库的 `plugins/`：两份市场清单（`.claude-plugin/marketplace.json` 给 Claude Code，`.agents/plugins/marketplace.json` 给 Codex）、公开 README（成员的安装步骤）、`LICENSE`、`world/` 和 `world-capture/` 都在里面，随普通 PR 评审。公开仓库只接受脚本生成的提交，不要在那里直接改，下次发布会覆盖。
 
-一次性准备：建公开仓库，克隆到本机，默认分支 `main`。克隆自己的 git 身份不会用到，公开提交固定署名 `ExampleOrg`。
+一次性准备：建公开仓库，克隆到本机，默认分支 `main`。克隆自己的 git 身份不会用到，公开提交固定署名 `yusiyi0429`。
 
 每次发版：
 

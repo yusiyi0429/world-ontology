@@ -781,7 +781,7 @@ function Write-Decision([string]$agent, [string]$hookEvent, [string]$format, [st
 
 function Initialize-Round {
   # 后台轮的 world 连接：服务名 world 和地址要与 world 插件的 mcp.json 逐字一致，令牌按这两样找。
-  $script:WorldUrl = 'https://world.example.com/app/mcp'
+  $script:WorldUrl = 'https://world.iamyoshi.com/app/mcp'
   $script:ClaudePrefix = 'mcp__plugin_world_world__'
   $script:RoundTools = @{ judge = @('world_app_sources_read', 'world_app_sources_targets');
     send = @('world_app_sources_ingest', 'world_app_sources_imports'); report = @('world_app_sources_report_run') }

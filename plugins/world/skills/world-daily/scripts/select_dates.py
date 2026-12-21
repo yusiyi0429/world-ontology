@@ -20,7 +20,7 @@ import sys
 from urllib.request import urlopen
 
 
-CALENDAR_URL = "https://calendar.example.com/static/holiday-cn/{year}.json"
+CALENDAR_URL = "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json"
 _OBJECT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 
 

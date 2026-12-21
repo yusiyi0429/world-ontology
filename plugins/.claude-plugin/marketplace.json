@@ -1,7 +1,7 @@
 {
   "name": "world",
-  "owner": { "name": "ExampleOrg" },
-  "metadata": { "description": "ExampleOrg 成员接入 world 的插件。" },
+  "owner": { "name": "yusiyi0429" },
+  "metadata": { "description": "接入 world 的插件。" },
   "plugins": [
     { "name": "world", "source": "./world" },
     { "name": "world-capture", "source": "./world-capture" }

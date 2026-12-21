@@ -24125,7 +24125,7 @@
   "info": {
     "description": "Standalone governed Memory Service with a native API and a temporary Clark GraphKnowledge compatibility façade.",
     "title": "World Memory Service",
-    "version": "0.12.6"
+    "version": "0.13.0"
   },
   "openapi": "3.1.0",
   "paths": {

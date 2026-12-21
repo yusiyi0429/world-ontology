@@ -203,7 +203,7 @@ def test_every_problem_is_reported_in_one_refusal(tree):
         assert mentioned in reasons
 
 
-PUBLIC_IDENTITY = "ExampleOrg|noreply@example.com"
+PUBLIC_IDENTITY = "yusiyi0429|yusiyi0429@users.noreply.github.com"
 
 
 def git(repo: Path, *args: str) -> str:

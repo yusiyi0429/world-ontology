@@ -38,7 +38,7 @@ curl -sS -H "@<header_file>" "<base_url>/v1/pending?format=<source_format>&limit
 - **去重**：同一批里说的是同一件事的，合成一条交在最能代表的那条候选上，其余交 null；本轮前几批里你自己已经交回的，也不再重复交。`recorded` 里已经有的事实，不论措辞怎样都交 null。`recorded` 为 null 表示没读到，这时只做上面的批内和本轮内去重。
 - **时间**：`occurred_at` 只用原文写明的、或可由原文相对时间按这条的 `reported_at` 换算的真实时刻。这条本身没写时刻时，可以取同一会话前后各三条以内写明的、说的是同一件事的钟点，按写明钟点那一条的 `reported_at` 换算，这时 `quote` 里要带上写明钟点的那句话。给不出就交 null，不用 `reported_at`、文件时间、现在顶替，也不留给本人补。
 - **目标**：`target_ref` 只用 `targets[].ref`，`field_key` 用同一项的 `field_key`。对不上任何目标就交 null，不要省略 `target_ref` 留给本人归位。返回了条目而 `targets` 为空时，不交回任何结果，告诉本人组件读不到目标；交 null 会把条目永久判成无增量。组件读不到本人所选的目标时，`/v1/pending` 返回 503 `target_unavailable`，按上面的 503 停止。
-- **被拒绝时**：收到 `occurred_at_missing`、`target_not_selected`、`criterion_unlinked`，同一个 item 改交 null，或按提示修正后重交一次；不换 `item_id`、`item_version`。
+- **被拒绝时**：收到 `occurred_at_missing`、`target_not_selected`、`criterion_unlinked`，同一个 item 改交 null，或按提示修正后重交一次；收到 `duplicate_fact` 改交 null，只有原文写明是又发生了一次（例如回滚后重新上线），才在 `value` 里写明这一次与上一次的区别（如时刻）后重交，不要只换说法。都不换 `item_id`、`item_version`。
 
 ## 按会话提炼
 
@@ -61,7 +61,7 @@ JSON
 
 Windows PowerShell 没有 heredoc，且管道可能改写中文编码：先用你的文件写入工具把这段 JSON 以 UTF-8 写到临时目录，再用 `curl.exe ... --data-binary "@<临时文件>"` 送出，完成后删除该文件。
 
-返回 `accepted[]` 与 `rejected[]`。`invalid_increment`、`conversation_copy`、`local_path` 说明结果越界，按规则改小后重交；`credential_like` 说明结果带了像凭据的文字（令牌、密钥、带密码的链接、私钥），去掉凭据后重交，凭据以外的事实照记，不要因此交 null；`occurred_at_missing`（没有 `occurred_at`）、`target_not_selected`（没有 `target_ref`，或它不是本人选的目标）、`criterion_unlinked`（目标有 criteria，`value` 没有以其中一条的 `【<id>】` 开头）说明这条不该照这样交：同一个 item 改交 null，或按「什么值得记」修正后重交一次；`already_extracted` 表示这个版本已交回，不能改写；`not_pending` 表示已送出、来源已变化或不是待提炼条目。不要换 item_id/item_version 重交；已送出内容的更正走 world-source-corrections。
+返回 `accepted[]` 与 `rejected[]`。`invalid_increment`、`conversation_copy`、`local_path` 说明结果越界，按规则改小后重交；`credential_like` 说明结果带了像凭据的文字（令牌、密钥、带密码的链接、私钥），去掉凭据后重交，凭据以外的事实照记，不要因此交 null；`duplicate_fact` 说明同一目标、同一条 criteria 下已经记过逐字相同的一条，按「什么值得记」里「被拒绝时」处理；`occurred_at_missing`（没有 `occurred_at`）、`target_not_selected`（没有 `target_ref`，或它不是本人选的目标）、`criterion_unlinked`（目标有 criteria，`value` 没有以其中一条的 `【<id>】` 开头）说明这条不该照这样交：同一个 item 改交 null，或按「什么值得记」修正后重交一次；`already_extracted` 表示这个版本已交回，不能改写；`not_pending` 表示已送出、来源已变化或不是待提炼条目。不要换 item_id/item_version 重交；已送出内容的更正走 world-source-corrections。
 
 交回后读 `GET <base_url>/v1/status`，每 3 秒一次，最多 20 次（约 1 分钟），直到 `submitted` 为 0。到上限仍不为 0，就停止轮询，如实告诉本人“组件尚未送出这些结果”，并说明组件窗口显示的状态；不要重交。再用 world 连接的 `world_app_sources_imports`（按 selection_id）和 `world_app_sources_result` 核对：`source_item_id`、`source_version` 与交回的 item_id/item_version 一致，并分别说明已交回、组件已送出、world 已接收、业务读回和待本人事项；没有读回就说未核实。`world_app_sources_runs` 里仍有 `extraction_pending` 时，如实说还有多少条待提炼。
 

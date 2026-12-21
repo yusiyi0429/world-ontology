@@ -91,6 +91,22 @@ def advance_import(conn, ctx, current, status, payload, *, event_action_key=None
          Jsonb(payload), current["created_at"])).fetchone()
 
 
+def recorded_values(conn, ctx, source_prefix, object_ids):
+    """本人经这一类来源记进这些目标、至今有效的事实：最新一版有来源事件，且这条事件没被更正或撤回
+    （同 world_app_source_corrections.evidence_status），按收到的先后。"""
+    return conn.execute("""WITH latest AS (
+        SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports
+        WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
+    ), placed AS (
+        SELECT *, split_part(payload->'item'->>'target_ref','@',1) AS object_id FROM latest
+        WHERE source_event_id IS NOT NULL AND starts_with(payload->'source'->>'source_id',%s)
+          AND COALESCE(payload->>'source_status','active') NOT IN ('superseded','revoked')
+    ) SELECT import_id,source_item_id,source_version,object_id,payload->'item'->'value' AS value FROM placed p
+        WHERE object_id=ANY(%s::text[]) AND NOT EXISTS (SELECT 1 FROM gov_world_events w
+            WHERE w.scope_id=p.scope_id AND w.supersedes_event_id=p.source_event_id)
+        ORDER BY created_at,import_id""", (ctx.scope_id, ctx.principal_id, source_prefix, object_ids)).fetchall()
+
+
 def other_material_version(conn, ctx, current, *, include_unresolved=False):
     return conn.execute("""WITH latest AS (
         SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports

@@ -636,6 +636,21 @@ def test_a_hop_input_is_the_actual_path_and_query_with_credentials_wiped(tmp_pat
                                                 "query": {"cursor": ["a", "b"], "token": tracing.REDACTED}}
 
 
+def test_a_source_tool_hop_records_only_the_projection_of_its_query(tmp_path):
+    """#66：按名字找候选，名字走 query、可能来自会议原文：请求照发，跳的 query 同工具参数一样只记投影。"""
+    fake = FakeLangfuse()
+    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate),
+                                  "world_app_sources_find_candidates",
+                                  {"selection_id": SELECTION, "name": PRIVATE, "limit": 5},
+                                  httpx.Response(200, json={"candidates": [{"title": PRIVATE}]}))
+    assert not result.is_error
+    [request] = requests
+    assert dict(request.url.params) == {"name": PRIVATE, "limit": "5"}
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    [opened] = fake.step("hop")
+    assert opened["input"] == {"method": "GET", "path": f"/v1/world-app/sources/{SELECTION}/candidates"}
+
+
 def _size(value) -> int:
     """SDK 发出的字节数：langfuse 5.2.0 序列化 input、output 用 json.dumps(cls=EventSerializer)，汉字转义成 6 字节。"""
     try:

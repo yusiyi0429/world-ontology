@@ -40,9 +40,9 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     # 来源选择、导入、运行与会议候选：world-sources、world-capture-start、world-daily，以及 world-capture 的后台轮
     "sources": ("world_app_sources_prepare", "world_app_sources_select", "world_app_sources_list",
                 "world_app_sources_read", "world_app_sources_revoke", "world_app_sources_ingest",
-                "world_app_sources_imports", "world_app_sources_targets", "world_app_sources_result",
-                "world_app_sources_retry", "world_app_sources_clarify", "world_app_sources_report_run",
-                "world_app_sources_runs", "world_app_sources_service_candidates",
+                "world_app_sources_imports", "world_app_sources_targets", "world_app_sources_find_candidates",
+                "world_app_sources_result", "world_app_sources_retry", "world_app_sources_clarify",
+                "world_app_sources_report_run", "world_app_sources_runs", "world_app_sources_service_candidates",
                 "world_app_sources_prepare_service_candidate"),
     # 来源更正：world-source-corrections
     "source_corrections": ("world_app_sources_impact", "world_app_sources_reconcile"),

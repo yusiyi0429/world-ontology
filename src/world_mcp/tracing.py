@@ -20,7 +20,8 @@
   traceparent，父节点就是这一跳：runtime-api 的请求节点挂在它下面，trace 名还是工具名（不带的话 runtime-api 那条也当
   trace 的开头记，trace 名被换成路由模板，A23 问题 a）；这一跳没开成的，父节点退回 tool observation。写入的 prepare、
   提交各是一跳，一次调用发几个请求就有几跳，所以 runtime-api 没记下的读（抽样没抽中）在 Tree 里也看得到。
-- 一跳的 input 是实际发出的方法、路径（填好了真实 id）与 query，output 是状态码；请求体、答复体不在这里记。一条 trace 里
+- 一跳的 input 是实际发出的方法、路径（填好了真实 id）与 query（来源工具的 query 只记 source_log_arguments 的投影：按名字
+  找候选的名字可能来自会议原文），output 是状态码；请求体、答复体不在这里记。一条 trace 里
   正文只留一份（11/19 定）：成功的在 tool observation 上（参数与交给 Agent 的返回），下面 runtime-api 的请求节点只记字节数
   与指纹（sha256 前 16 位）；失败的（≥400）runtime-api 的请求节点照旧记全文。一跳的 metadata 只有 status 与 elapsed_ms
   （从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到答复的（连不上、超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None
@@ -250,16 +251,19 @@ class Span:
     warn: Callable[[BaseException], None]  # 追踪出错时提示（LangfuseTracer._warn，只提示一次）
     unanswered: list[Hop] = field(default_factory=list)  # 开了还没结束的跳
     principal_name: str | None = None  # 调用主体的显示名：收尾时并进 tool observation 的 metadata
+    source: bool = False  # 来源工具：跳的 query 只记投影
 
     def hop(self, request: Any) -> str:
         """给这个请求在 tool observation 下开一跳「转发 方法 路由模板」，input 是实际的方法、路径与 query（没有 query 不带
-        这个键）；交回 traceparent 的父节点 id（16 位十六进制 span id）：开成了是这一跳，开不成退回 tool observation。"""
+        这个键，来源工具的只记投影）；交回 traceparent 的父节点 id（16 位十六进制 span id）：开成了是这一跳，开不成退回 tool observation。"""
         try:
             route = request.extensions.get(ROUTE) or request.url.path
             given: dict[str, Any] = {"method": request.method, "path": request.url.path}
-            pairs = request.url.params.multi_items()
-            if pairs:
-                given["query"] = query_of(pairs)
+            query = query_of(request.url.params.multi_items())
+            if self.source:
+                query = source_log_arguments(SOURCE_TOOL_PREFIX, query)
+            if query:
+                given["query"] = query
             hop = Hop(self.observation.start_observation(name=f"{HOP} {request.method} {route}", as_type="span",
                                                          input=capped(redacted(given))), time.perf_counter())
             request.extensions[_HOP] = hop
@@ -327,7 +331,8 @@ class LangfuseTracer(Tracer):
                 observation = self.client.start_observation(trace_context={"trace_id": trace_id}, name=tool,
                                                             as_type="tool")
             named = principal_name if isinstance(principal_name, str) and principal_name else None
-            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind], self._warn, principal_name=named)
+            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind], self._warn, principal_name=named,
+                        source=tool.startswith(SOURCE_TOOL_PREFIX))
         except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
             self._warn(exc)
             return None

@@ -105,6 +105,26 @@ def test_source_reads_do_not_extract_private_response_references_or_event_ids(tm
     assert line["status"] == status and line["error_code"] == ("SOURCE_REVOKED" if status == 403 else None)
 
 
+@pytest.mark.parametrize("status", [200, 403])
+def test_finding_candidates_by_name_logs_neither_the_name_nor_the_candidates(tmp_path, status):
+    """#66：查找的名字可能来自会议原文，候选带回标题与别名；都原样转发、交还调用方，日志的参数只剩 selection_id。"""
+    body = {"selection_id": SELECTION, "selection_version": 1, "name": PRIVATE, "truncated": False, "candidates": [
+        {"ref": REF, "type": "Task", "title": PRIVATE, "match": "similar", "matched_on": "alias",
+         "matched_text": PRIVATE, "score": 0.8}]} if status == 200 else {
+        "error": {"code": "SOURCE_AUTHORIZATION_CHANGED", "message": PRIVATE}}
+    response = httpx.Response(status, json=body)
+    result, requests, line = call(tmp_path, "world_app_sources_find_candidates",
+                                  {"selection_id": SELECTION, "name": PRIVATE, "limit": 5}, response)
+    assert result.is_error == (status == 403)
+    assert result.content[0].text == response.text and result.structured_content == body
+    assert len(requests) == 1 and requests[0].method == "GET"
+    assert requests[0].url.path == f"/v1/world-app/sources/{SELECTION}/candidates"
+    assert dict(requests[0].url.params) == {"name": PRIVATE, "limit": "5"}
+    assert_source_log(line, result, {"selection_id": SELECTION})
+    assert line["status"] == status
+    assert line["error_code"] == ("SOURCE_AUTHORIZATION_CHANGED" if status == 403 else None)
+
+
 @pytest.mark.parametrize("increment", [PRIVATE, {**INCREMENT, "items": [
     {"item_id": "item:1", "item_version": "v1", "classification": PRIVATE, "quote": PRIVATE}]}],
                          ids=["unparseable", "invalid-structure"])

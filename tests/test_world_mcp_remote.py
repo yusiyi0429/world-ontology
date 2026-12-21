@@ -543,6 +543,7 @@ def test_tools_list_tells_the_client_which_tools_only_read_and_which_writes_may_
     _, tools = anyio.run(lambda: _listing(public))
     shown = {tool.name: tool.annotations.model_dump(by_alias=True, exclude_none=True) for tool in tools}
     assert shown["world_get_object"] == {"readOnlyHint": True}
+    assert shown["world_app_sources_find_candidates"] == {"readOnlyHint": True}
     assert shown["world_app_sources_revoke"] == {"readOnlyHint": False, "destructiveHint": True}
     assert shown["world_app_save_work_item"] == {"readOnlyHint": False, "destructiveHint": False}
     assert not [name for name, hints in shown.items() if "openWorldHint" in hints]
@@ -553,7 +554,7 @@ def test_no_toolsets_or_all_lists_every_tool_and_toolsets_narrow_the_list_by_que
     api.notifications = "unverified"
     _, everything = anyio.run(lambda: _listing(public))
     names = [tool.name for tool in everything]
-    assert len(names) == 62
+    assert len(names) == 63
     for query, headers in (("?toolsets=all", None), ("", {toolsets.HEADER: "all"}), ("?toolsets=", None)):
         assert [tool.name for tool in anyio.run(lambda: _listing(public, query=query, headers=headers))[1]] == names
     _, core = anyio.run(lambda: _listing(public, query="?toolsets=core"))
@@ -651,6 +652,7 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("world_app_sources_list", {"limit": "2", "cursor": "page:2"}),
         ("world_app_sources_read", {"selection_id": OBJ, "version": "3"}),
         ("world_app_sources_targets", {"selection_id": OBJ, "since": "2026-10-28T01:00:00Z"}),
+        ("world_app_sources_find_candidates", {"selection_id": OBJ, "name": "支付 重构", "limit": "5"}),
         ("world_app_sources_revoke", {"selection_id": OBJ, "expected_version": "3"}),
         ("world_app_sources_ingest", {"selection_id": OBJ, "selection_version": "3", "increment": increment}),
         ("world_app_sources_imports", {"selection_id": OBJ, "limit": "2", "cursor": "page:3"}),
@@ -685,6 +687,7 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("GET", "/v1/world-app/sources", {"limit": "2", "cursor": "page:2"}, None),
         ("GET", f"/v1/world-app/sources/{OBJ}", {"version": "3"}, None),
         ("GET", f"/v1/world-app/sources/{OBJ}/targets", {"since": "2026-10-28T01:00:00Z"}, None),
+        ("GET", f"/v1/world-app/sources/{OBJ}/candidates", {"name": "支付 重构", "limit": "5"}, None),
         ("POST", f"/v1/world-app/sources/{OBJ}/revoke", {}, {"expected_version": 3}),
         ("POST", f"/v1/world-app/sources/{OBJ}/imports", {}, {"selection_version": 3, "increment": increment}),
         ("GET", "/v1/world-app/sources/imports", {"limit": "2", "cursor": "page:3", "selection_id": OBJ}, None),
@@ -695,9 +698,9 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("GET", f"/v1/world-app/sources/{OBJ}/runs", {"limit": "2"}, None),
     ]
     readonly = anyio.run(application, READ)
-    assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_targets", "world_app_sources_imports", "world_app_sources_result", "world_app_sources_runs"} <= readonly
+    assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_targets", "world_app_sources_find_candidates", "world_app_sources_imports", "world_app_sources_result", "world_app_sources_runs"} <= readonly
     assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest", "world_app_sources_report_run", "world_app_sources_retry", "world_app_sources_clarify"} & readonly
-    assert len(api.source_requests) == 13
+    assert len(api.source_requests) == 14
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:

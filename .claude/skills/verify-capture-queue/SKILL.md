@@ -1,6 +1,6 @@
 ---
 name: verify-capture-queue
-description: 用 TLA+ 模型核 World Capture 后台轮的队列、批量判断、重试与退避：入队的候选最终都出队；一条每次都答坏、被漏判或让判断调用失败（报错看着像哪一类都行）的毒条目不会让两轮间隔一直停在 4 小时（#462）；登录类失败之后本人登录好、过 30 分钟间隔就不再挡（#474）；判断调用的环境故障（准备照常、每次判断都失败）不会让好的条目按 judge_failed 落盘。改了 plugins/world-capture/launcher 的 round.go（decide、round、enterLock、run、prepare、judgeBatch、probe、sendBatch）、rules.go（planRound 的装批、judgeAlone、judgeEffects、judgeOutcomeOf、settleEffects、sendEffects、classify、gate、limitJudgeAlone）、capture.go 的 readIncrement 入队、main.go 的 worker 时用；tests/test_capture_queue_ci.py 报 anchors.tsv 里的代码行没了时也用。评估调重试上限、改失败分类（包括判断调用失败后什么时候发探针、探针失败记哪一类）或间隔规则、让多个后台轮并行、把送出挪进判断循环时也用。
+description: 改 World Capture 后台轮时用：plugins/world-capture/launcher 的 round.go、rules.go、capture.go 的入队（readIncrement）、main.go 的 worker。评估这类改动（调重试上限、改失败分类、探针或间隔规则、让多个后台轮并行、把送出挪进判断循环），或 tests/test_capture_queue_ci.py 报 anchors.tsv 里的代码行没了时也用。用 TLA+ 模型核四条规则：入队的候选最终都出队；两轮间隔不会一直停在 4 小时；登录类失败后本人登录好、过 30 分钟间隔就不再挡；判断调用的环境故障（准备照常、每次判断都失败）不会让好的条目按 judge_failed 落盘。
 ---
 
 # 核采集队列
@@ -49,7 +49,7 @@ uv run python verification/capture_queue/check.py
 - `mutations/*.cfg`：期望 `violates <规则>`。`Before462`、`Before462Missed`、`Before474` 是修复之前的规则；`JudgeFailureCap`、`AloneBatch` 各只关 #462 的一半；`CallFailureCounts` 退回到判断调用失败就整轮停下、什么都不记（原来的已知缺口 `PoisonFailsJudgeCall`）；`JudgeProbe` 退回到判断调用别的类失败直接记 `call_failed`、不发探针（第四道防线刚补上时就是这样），期望 `violates NoGoodDropped`；`ProbeAnyClass` 退回到只有别的类的判断失败才发探针，登录、网络、限流这几类直接整轮停下、什么都不记（`a5b00f9b` 的代码），期望 `violates GapRecovers`（报错看着像登录类时间隔不翻倍，`CandidateLeaves` 也不成立，2026-11-23 另跑过）。
 - `gaps/*.cfg`：已知缺口，期望 `violates`，见下文。
 
-读每份结果（包括通过的）都用 pstack 的 `/statechart` skill（Claude Code 里是 `/pstack:statechart`）。它把每条违反画成最短路径，用平实的话写出来；配置通过时，它画出状态之间怎么走。变量名对读者没有意义，要按它的说明写一个视图，箭头上的字可以照第 3 步的步骤表写。把它的输出交给本人，不要直接贴 TLC 原文。
+读每份结果（包括通过的）都照 pstack 的 `/statechart` skill 做。这个 skill 只有本人输入 `/pstack:statechart` 才会启动，模型用 Skill 工具调不了；在 Claude Code 里先读它的 SKILL.md，再照着做。没设 `TLA2TOOLS` 时，它的脚本会自己用 mise 安装缺的 TLC 和 Java；先把 `TLA2TOOLS` 和 `JAVA` 指到 `check.py` 用的那两份，没有就先问本人。它把每条违反画成最短路径，用平实的话写出来；配置通过时，它画出状态之间怎么走。变量名对读者没有意义，要按它的说明写一个视图，箭头上的字可以照第 3 步的步骤表写。把它的输出交给本人，不要直接贴 TLC 原文。
 
 ## 3. 分清真 bug 和模型错
 
@@ -111,11 +111,11 @@ uv run python verification/capture_queue/check.py
 
 ## 已知缺口（不是代码的承诺）
 
-`gaps/TwoHookRace.cfg` 期望失败：`decide` 判间隔和 `enterLock` 建锁不是一步。两个钩子同时判了 `run`，前一个的整轮在后一个 `mkdir` 之前跑完、放了锁，后一个照样起一轮，不看刚写下的那份 `rounds/` 记录。窗口只有几微秒，前一轮要么一次调用都没有（开头的检查就失败），要么后一个进程恰好在这几微秒里被挂起；多起的那一轮多半没事可做，只花一次回执调用。不影响上面三条规则。
+`gaps/TwoHookRace.cfg` 期望失败：`decide` 判间隔和 `enterLock` 建锁不是一步。两个钩子同时判了 `run`，前一个的整轮在后一个 `mkdir` 之前跑完、放了锁，后一个照样起一轮，不看刚写下的那份 `rounds/` 记录。窗口只有几微秒，前一轮要么一次调用都没有（开头的检查就失败），要么后一个进程恰好在这几微秒里被挂起；多起的那一轮多半没事可做，只花一次回执调用。不影响上面四条规则。
 
 ## 覆盖清单与同步提交
 
-同步提交：`630e1d49c9f37c79fb958477d690cba40fd5547f`。这是 #508 合并出的提交（判断调用失败不论报成哪一类都先发探针，`classify` 的限流、额度、`/login` 几个字样加词边界；模型里是 `ProbeAnyClass`、`CallClasses`），2026-11-23 模型与步骤表的行号按它对过。2026-11 去掉旧前缀的改名只在这几个文件里做了同行替换（名字、路径、环境变量）和删掉认老技能名的分支，步骤表引用的行没动；改写历史前它记作 5b87a09。
+同步提交：`630e1d49c9f37c79fb958477d690cba40fd5547f`。这是 #508 合并出的提交（判断调用失败不论报成哪一类都先发探针，`classify` 的限流、额度、`/login` 几个字样加词边界；模型里是 `ProbeAnyClass`、`CallClasses`），2026-11-23 模型与步骤表的行号按它对过。2026-11 去掉旧前缀的改名只在这几个文件里做了同行替换（名字、路径、环境变量）和删掉认老技能名的分支，步骤表引用的行没动。
 
 | 文件 | 函数 |
 | --- | --- |

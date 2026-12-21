@@ -6,7 +6,7 @@ from uuid import UUID
 import psycopg
 
 from . import canon, checkpoints, db, readers, service, task_writeback_engine as task_writeback, world_v03_readers
-from . import world_app_source_capture as capture
+from . import world_app_source_capture as capture, world_app_source_duplicates as duplicates
 from .errors import GovernedError
 from .models import ActionRequest
 from .task_quality import repair_fields
@@ -205,8 +205,10 @@ def receive_increment(selection_id, body, token, *, correction=None):
         # 已收下的同一版本原样重放不再过关：它当时过了，之后目标的验收条目变了也不该让它卡住。
         fresh = [item for item in increment.items
                  if sources.received(conn, ctx, _import_key(selection_id, body.selection_version, item)) is None]
-        if capture.is_local_capture(choice.source.source_id):
-            capture.refuse_unfit(conn, ctx, choice, fresh, datetime.now(timezone.utc))
+        local = capture.is_local_capture(choice.source.source_id)
+        facts = capture.recorded_facts(conn, ctx, fresh) if local else []
+        if local:
+            capture.refuse_unfit(conn, ctx, choice, fresh, datetime.now(timezone.utc), facts)
         else:
             refuse_credential_like(fresh)  # 凭据关不分来源（#62）；本机采集的在上面整套关里
         metadata = {"source": choice.source.model_dump(mode="json"), "snapshot_version": increment.snapshot_version,
@@ -237,8 +239,14 @@ def receive_increment(selection_id, body, token, *, correction=None):
                 if recorded["principal"]["principal_id"] != ctx.principal_id:
                     raise GovernedError("SOURCE_EVIDENCE_MISMATCH", "A bounded service may reuse only its own recorded source event.", status=403)
             key = _import_key(selection_id, body.selection_version, item)
+            received = {**metadata, "item": item.model_dump(mode="json")}
+            compared = local and item in fresh
+            if compared and (suspected := duplicates.suspected(capture.fact_of(item), facts)):
+                received["suspected_duplicates"] = suspected  # 不拒收，也不影响后面的处理，只给本人复核（#63）
             current = sources.create_import(conn, ctx, selected, key, item.item_id, item.item_version,
-                                            _fingerprint(item), {**metadata, "item": item.model_dump(mode="json")})
+                                            _fingerprint(item), received)
+            if compared:
+                facts.append(capture.fact_of(item, str(current["import_id"])))
             if correction:
                 if ctx.principal_type != "agent":
                     raise GovernedError("FORBIDDEN", "This bounded correction belongs to its service source.", status=403)

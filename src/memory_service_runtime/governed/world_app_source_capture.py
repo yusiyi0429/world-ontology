@@ -2,7 +2,8 @@
 
 这些关原先由 World Capture 组件在送出前把（packages/world-capture-host/extraction.mjs 的 inspect），拒绝原因的 code
 照搬；读目标照 targets.mjs 的取法与上限。组件还比对原文、拒掉照抄 500 字以上原文的结果，服务端拿不到原文，这一条不在这里。
-与组件不同的两处：「现在」是服务端时钟；所选目标读不到时不拒，照旧由处理生成 target_unknown 待办。
+与组件不同的两处：「现在」是服务端时钟；所选目标读不到时不拒，照旧由处理生成 target_unknown 待办。组件没有的一条是重复写入
+（#63，认法在 world_app_source_duplicates）：照抄已记事实的拒收，疑似的收下并记在导入上。
 """
 from datetime import datetime, timedelta, timezone
 import json
@@ -12,6 +13,8 @@ from .errors import GovernedError
 from .world_app_sources_guards import credential_like
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_v03_models import parse_ref
+from . import world_app_source_duplicates as duplicates
+from . import world_app_sources_store as sources
 from . import world_v03_readers
 
 
@@ -26,7 +29,6 @@ LIMITS = {"criterion": 600, "capture": 1500, "daily": 4000, "other": 1500, "snap
 
 _TRANSCRIPT = re.compile(r"^\s*(?:user|assistant|human|system|ai|用户|助手)\s*[:：]", re.IGNORECASE | re.MULTILINE)
 _LOCAL_PATH = re.compile(r"""(?:^|[\s"'`(=:：])(?:/Users/|/home/|/private/|/var/folders/|~/|[A-Za-z]:\\)""")
-_CRITERION_LEAD = re.compile(r"^【([^】]+)】")
 
 
 def is_local_capture(source_id: str) -> bool:
@@ -46,7 +48,7 @@ def rejection(item: SourceItem, criteria: dict[str, list[str]], now: datetime) -
     if credential_like(item):
         return "credential_like"
     values = item.value if isinstance(item.value, list) else [item.value]
-    lead = _CRITERION_LEAD.match((values[0] if values else None) or "")
+    lead = duplicates.CRITERION_LEAD.match((values[0] if values else None) or "")
     if ids and (lead is None or lead.group(1) not in ids):
         return "criterion_unlinked"
     texts = [text for text in (item.quote, item.field_key, *values) if isinstance(text, str)]
@@ -70,18 +72,45 @@ def _readable(conn, ctx, object_id):
         return None
 
 
-def refuse_unfit(conn, ctx, choice: SourceChoice, items: list[SourceItem], now: datetime) -> None:
+def _target_id(item: SourceItem) -> str:
+    return parse_ref(item.target_ref)["object_id"]
+
+
+def fact_of(item: SourceItem, import_id: str | None = None) -> duplicates.Fact:
+    return duplicates.fact(item.item_id, item.item_version, _target_id(item), item.value, import_id)
+
+
+def recorded_facts(conn, ctx, items: list[SourceItem]) -> list[duplicates.Fact]:
+    """本人已由本机采集记进这些条目所指目标、至今有效的事实；不分选择，Claude Code 与 Codex 记的互相看得到。"""
+    targets = sorted({_target_id(item) for item in items if item.target_ref})
+    if not targets:
+        return []
+    return [duplicates.fact(row["source_item_id"], row["source_version"], row["object_id"], row["value"], str(row["import_id"]))
+            for row in sources.recorded_values(conn, ctx, PREFIX, targets)]
+
+
+def refuse_unfit(conn, ctx, choice: SourceChoice, items: list[SourceItem], now: datetime,
+                 recorded: list[duplicates.Fact]) -> None:
     """一批在一个事务里，有一条不合格就整批不进；错误里列出是哪几条，后台轮把它们从这一批去掉或改好后重送。
-    只读条目指到的所选目标。"""
+    只读条目指到的所选目标。别的关都过了的再查照抄：对着已记的，和同一批里排在前面、自己合格的。"""
     if not items:
         return
-    mentioned = {parse_ref(item.target_ref)["object_id"] for item in items if item.target_ref}
+    mentioned = {_target_id(item) for item in items if item.target_ref}
     criteria = {}
     for object_id in selected_ids(choice):
         view = _readable(conn, ctx, object_id) if object_id in mentioned else None
         criteria[object_id] = [entry["id"] for entry in criteria_of(view)] if view else []
-    rejected = [{"item_id": item.item_id, "item_version": item.item_version, "code": code}
-                for item in items if (code := rejection(item, criteria, now))]
+    known, rejected = list(recorded), []
+    for item in items:
+        code = rejection(item, criteria, now)
+        if code is None:
+            fact = fact_of(item)
+            if any(duplicates.copied(fact, earlier) for earlier in known):
+                code = "duplicate_fact"
+            else:
+                known.append(fact)
+        if code:
+            rejected.append({"item_id": item.item_id, "item_version": item.item_version, "code": code})
     if rejected:
         raise GovernedError("SOURCE_ITEMS_REJECTED", "Some local capture items do not fit the selected targets; "
                             "drop them from the batch or correct them, then resend it.", status=422,

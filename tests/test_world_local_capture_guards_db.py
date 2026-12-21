@@ -34,7 +34,7 @@ def _select(client, task, source_id):
 
 def _item(w, task, n, **changes):
     item = {"item_id": f"entry-{n:064x}", "item_version": f"{n:064x}", "classification": "fact", "target_ref": w.ref(task),
-            "field_key": "state/current_state", "value": "【local-criterion】Synthetic local check passed.",
+            "field_key": "state/current_state", "value": f"【local-criterion】Synthetic local check {n} passed.",
             "quote": "Synthetic local check passed.", "occurred_at": _now(-30)}
     item.update(changes)
     return item
@@ -115,6 +115,142 @@ def test_a_local_capture_item_with_credential_like_text_is_named_and_the_batch_s
     accepted = client.post(f"/v1/world-app/sources/{selection['selection_id']}/imports", json=_body(selection, source_id, items))
     assert accepted.status_code == 200, f"HTTP {accepted.status_code}"
     assert len(accepted.json()["imports"]) == 2
+
+
+def _send(client, selection, source_id, *items):
+    return client.post(f"/v1/world-app/sources/{selection['selection_id']}/imports", json=_body(selection, source_id, list(items)))
+
+
+def _accepted(response):
+    assert response.status_code == 200, response.text
+    return response.json()["imports"]
+
+
+def _said(text):
+    return {"value": f"【local-criterion】{text}", "quote": text}
+
+
+def _two_captures(world):
+    """本人的两种 Agent 各有一个本机采集选择，选的是同一个目标。"""
+    client, task = world.w.clients["ic"], _with_criterion(world)
+    return task, *((source_id, _select(client, task, source_id))
+                   for source_id in (f"local-capture-{agent}-{uuid4().hex[:12]}" for agent in ("claude", "codex")))
+
+
+def test_a_copy_of_a_recorded_local_capture_fact_is_refused_across_agents_until_it_is_dropped(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (claude_id, claude), (codex_id, codex) = _two_captures(world)
+    [first] = _accepted(_send(client, claude, claude_id, _item(w, task, 1, **_said("登录接口冒烟通过。"))))
+    assert first["status"] == "completed" and "suspected_duplicates" not in first
+    copy, other = _item(w, task, 2, **_said("登录接口 冒烟通过")), _item(w, task, 3, **_said("报表导出改成异步任务"))
+
+    refused = _send(client, codex, codex_id, copy, other)
+
+    assert refused.status_code == 422
+    error = refused.json()["error"]
+    assert error["code"] == "SOURCE_ITEMS_REJECTED"
+    assert error["rejected"] == [{"item_id": copy["item_id"], "item_version": copy["item_version"], "code": "duplicate_fact"}]
+    assert "登录接口" not in refused.text
+    listed = client.get("/v1/world-app/sources/imports", params={"selection_id": codex["selection_id"]})
+    assert listed.json()["items"] == []
+    [kept] = _accepted(_send(client, codex, codex_id, other))
+    assert kept["status"] == "completed" and "suspected_duplicates" not in kept
+    # 又发生了一次的，写明与上一次的区别后照收。
+    [again] = _accepted(_send(client, codex, codex_id, {**copy, **_said("登录接口 冒烟通过（16:20 回滚后重跑）"), "occurred_at": _now(-5)}))
+    assert again["status"] == "completed"
+
+
+def test_of_two_copies_in_one_batch_only_the_later_one_is_named(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (source_id, selection), _ = _two_captures(world)
+    unfit = _item(w, task, 1, **_said("登录接口冒烟通过"), occurred_at=_now(30))
+    first, second = (_item(w, task, n, **_said("登录接口冒烟通过")) for n in (2, 3))
+
+    refused = _send(client, selection, source_id, unfit, first, second)
+
+    # 自己就不合格的那条不算在前面。
+    assert [(entry["item_id"], entry["code"]) for entry in refused.json()["error"]["rejected"]] == [
+        (unfit["item_id"], "invalid_increment"), (second["item_id"], "duplicate_fact")]
+    assert len(_accepted(_send(client, selection, source_id, first))) == 1
+
+
+def test_the_same_item_sent_again_is_not_its_own_copy(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (source_id, selection), _ = _two_captures(world)
+    item = _item(w, task, 1, **_said("登录接口冒烟通过"))
+    [first] = _accepted(_send(client, selection, source_id, item))
+
+    replay, fresh = _accepted(_send(client, selection, source_id, item, _item(w, task, 2, **_said("报表导出改成异步任务"))))
+    assert (replay["import_id"], replay["version"]) == (first["import_id"], first["version"])
+    assert "suspected_duplicates" not in replay and "suspected_duplicates" not in fresh
+    # 重新选择来源后重交同一条，照旧认出已经记过，不当成照抄。
+    revoked = client.post(f"/v1/world-app/sources/{selection['selection_id']}/revoke", json={"expected_version": selection["version"]})
+    assert revoked.status_code == 200
+    [reused] = _accepted(_send(client, _select(client, task, source_id), source_id, item))
+    assert reused["import_id"] != first["import_id"] and reused["source_record_reused"] is True
+    assert "suspected_duplicates" not in reused
+
+
+def test_a_corrected_or_unrecorded_fact_does_not_hold_back_the_same_words(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (source_id, selection), _ = _two_captures(world)
+    [wrong] = _accepted(_send(client, selection, source_id, _item(w, task, 1, **_said("登录接口冒烟通过"))))
+    w.act("ic", "world_record_event", params={"category": "correction", "subject_refs": [w.ref(task)], "occurred_at": _now(),
+        "supersedes_event_id": wrong["source_receipt"]["result"]["event_id"], "content": {"text": "那一次其实没有跑完。"}})
+    [again] = _accepted(_send(client, selection, source_id, _item(w, task, 2, **_said("登录接口冒烟通过"))))
+    assert again["source_receipt"] and "suspected_duplicates" not in again
+
+    [held] = _accepted(_send(client, selection, source_id, _item(w, task, 3, **_said("报表导出改成异步任务"), classification="suggestion")))
+    assert held["status"] == "pending"
+    [recorded] = _accepted(_send(client, selection, source_id, _item(w, task, 4, **_said("报表导出改成异步任务"))))
+    assert recorded["source_receipt"] and "suspected_duplicates" not in recorded
+
+
+def test_facts_that_differ_in_a_number_or_a_negation_are_all_recorded_without_a_note(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (claude_id, claude), (codex_id, codex) = _two_captures(world)
+    pairs = [("数据迁移完成 50%", "数据迁移完成 80%"), ("支付接口未上线", "支付接口已上线"),
+             ("第一批用例通过", "第二批用例通过"), ("The gateway is online", "The gateway is not online")]
+    _accepted(_send(client, claude, claude_id, *(_item(w, task, n, **_said(first)) for n, (first, _) in enumerate(pairs, 1))))
+
+    later = _accepted(_send(client, codex, codex_id, *(_item(w, task, n, **_said(second)) for n, (_, second) in enumerate(pairs, 11))))
+
+    assert len(later) == len(pairs) and all(row["source_receipt"] for row in later)
+    assert not any("suspected_duplicates" in row for row in later)
+
+
+def test_the_same_thing_in_other_words_is_recorded_with_the_pair_noted_for_review(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (claude_id, claude), (codex_id, codex) = _two_captures(world)
+    [first] = _accepted(_send(client, claude, claude_id, _item(w, task, 1, **_said("登录接口冒烟用例全部通过（实测）"))))
+
+    items = [_item(w, task, 2, **_said("实测：登录接口的冒烟用例全部通过")), _item(w, task, 3, **_said("登录接口冒烟用例全部通过了，实测"))]
+    second, third = _accepted(_send(client, codex, codex_id, *items))
+
+    assert second["status"] == third["status"] == "completed"
+    [noted] = second["suspected_duplicates"]
+    assert (noted["import_id"], noted["item_id"], noted["item_version"]) == (
+        first["import_id"], first["source_item_id"], first["source_version"])
+    assert 0.35 <= noted["similarity"] <= 1
+    # 同一批里排在前面的也指得到，最像的在前。
+    assert {entry["import_id"] for entry in third["suspected_duplicates"]} == {first["import_id"], second["import_id"]}
+    scores = [entry["similarity"] for entry in third["suspected_duplicates"]]
+    assert scores == sorted(scores, reverse=True)
+    listed = client.get("/v1/world-app/sources/imports", params={"selection_id": codex["selection_id"]}).json()["items"]
+    assert {row["import_id"]: row["suspected_duplicates"] for row in listed} == {
+        row["import_id"]: row["suspected_duplicates"] for row in (second, third)}
+
+
+def test_other_sources_neither_check_nor_count_for_copies(world):
+    w, client = world.w, world.w.clients["ic"]
+    task, (local_id, local), _ = _two_captures(world)
+    source_id = f"capture:{uuid4()}"
+    selection = _select(client, task, source_id)
+    copies = _accepted(_send(client, selection, source_id, *(_item(w, task, n, **_said("登录接口冒烟通过")) for n in (1, 2))))
+    assert len(copies) == 2 and not any("suspected_duplicates" in row for row in copies)
+
+    [captured] = _accepted(_send(client, local, local_id, _item(w, task, 3, **_said("登录接口冒烟通过"))))
+    assert "suspected_duplicates" not in captured
 
 
 def test_other_sources_refuse_credential_like_text_too(world):

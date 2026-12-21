@@ -102,7 +102,7 @@ layers = [
     : artifacts : checkpoints : evidence : profile : world_client : world_event_subjects : world_context_pack_index \
     : feishu_source_notifications : world_source_services : cimd \
     : world_app_common : world_app_requests : world_app_source_history : world_app_source_notifications \
-    : world_app_sources_adapters : world_app_sources_guards : world_app_sources_store""",
+    : world_app_source_duplicates : world_app_sources_adapters : world_app_sources_guards : world_app_sources_store""",
 ]
 
 [[tool.importlinter.contracts]]

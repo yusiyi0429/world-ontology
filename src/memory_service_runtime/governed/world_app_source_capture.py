@@ -92,7 +92,7 @@ def recorded_facts(conn, ctx, items: list[SourceItem]) -> list[duplicates.Fact]:
 def refuse_unfit(conn, ctx, choice: SourceChoice, items: list[SourceItem], now: datetime,
                  recorded: list[duplicates.Fact]) -> None:
     """一批在一个事务里，有一条不合格就整批不进；错误里列出是哪几条，后台轮把它们从这一批去掉或改好后重送。
-    只读条目指到的所选目标。别的关都过了的再查照抄：对着已记的，和同一批里排在前面、自己合格的。"""
+    只读条目指到的所选目标。别的关都过了的再查照抄：对着已记的，和同一批里排在前面、自己合格又会记成事实的。"""
     if not items:
         return
     mentioned = {_target_id(item) for item in items if item.target_ref}
@@ -107,8 +107,8 @@ def refuse_unfit(conn, ctx, choice: SourceChoice, items: list[SourceItem], now: 
             fact = fact_of(item)
             if any(duplicates.copied(fact, earlier) for earlier in known):
                 code = "duplicate_fact"
-            else:
-                known.append(fact)
+            elif item.classification == "fact" and item.constraint == "none" and item.quote is not None:
+                known.append(fact)  # 只会进待办的不算在前面，免得它挡掉后面真要记的那条
         if code:
             rejected.append({"item_id": item.item_id, "item_version": item.item_version, "code": code})
     if rejected:

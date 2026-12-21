@@ -37,6 +37,8 @@ def test_the_same_words_in_another_width_or_spacing_are_a_copy(first, second):
     ("转化率变化－5%", "转化率变化5%"),
     ("吞吐到 10² 次", "吞吐到 102 次"),
     ("run 1 2 passed", "run 12 passed"),
+    ("发布 v1. 5 个用例通过", "发布 v1.5 个用例通过"),
+    ("耗时从 3 -5 秒", "耗时从 3-5 秒"),
     ("no table found", "notable found"),
 ])
 def test_normalizing_never_merges_different_numbers_or_words(first, second):

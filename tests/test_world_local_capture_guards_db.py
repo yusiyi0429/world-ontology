@@ -174,6 +174,17 @@ def test_of_two_copies_in_one_batch_only_the_later_one_is_named(world):
     assert len(_accepted(_send(client, selection, source_id, first))) == 1
 
 
+@pytest.mark.parametrize("unrecorded", [{"classification": "suggestion"}, {"constraint": "upstream_blocked"}, {"quote": None}])
+def test_an_earlier_item_in_the_batch_that_will_only_wait_does_not_hold_back_the_fact(world, unrecorded):
+    w, client = world.w, world.w.clients["ic"]
+    task, (source_id, selection), _ = _two_captures(world)
+    waiting = _item(w, task, 1, **{**_said("报表导出改成异步任务"), **unrecorded})
+
+    held, recorded = _accepted(_send(client, selection, source_id, waiting, _item(w, task, 2, **_said("报表导出改成异步任务"))))
+
+    assert held["status"] == "pending" and recorded["status"] == "completed"
+
+
 def test_the_same_item_sent_again_is_not_its_own_copy(world):
     w, client = world.w, world.w.clients["ic"]
     task, (source_id, selection), _ = _two_captures(world)

@@ -53,10 +53,10 @@ class Fact:
 
 
 def _normalized(text: str) -> str:
-    """全角 ASCII 转半角；空白去掉，两侧都是 ASCII 字母数字时留一个空格；去掉句末的句号、分号。不用 NFKC（10² 会变成
-    102），不改大小写，不去别的标点（1.5 与 15、-5% 与 5% 是两回事）。"""
+    """全角 ASCII 转半角；空白去掉，两侧都是 ASCII 字符时留一个空格（v1. 5 与 v1.5 是两回事），百分号前的除外；
+    去掉句末的句号、分号。不用 NFKC（10² 会变成 102），不改大小写，不去别的标点（1.5 与 15、-5% 与 5% 是两回事）。"""
     text = re.sub(r"\s+", " ", text.translate(_HALF_WIDTH)).strip()
-    return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", text).rstrip("。.;")
+    return re.sub(r"(?<![!-~]) | (?![!-~])| (?=%)", "", text).rstrip("。.;")
 
 
 def fact(item_id: str, item_version: str, object_id: str, value: str | list[str] | None, import_id: str | None = None) -> Fact:

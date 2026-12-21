@@ -296,6 +296,29 @@ test('world 以 credential_like 拒了一条：下一轮带着这个 code 重判
   assert.deepEqual(queue(s, 'claude'), []);
 });
 
+test('world 以 duplicate_fact 拒了一条：下一轮带着这个 code 重判，提示里写明默认交 null，交了 null 就不再送，其余照常收下', t => {
+  const s = sandbox(t);
+  transcript(s, 'claude', [['user', '里程碑A 已完成'], ['user', '里程碑B 已完成']]);
+  hook(s, { event: 'Stop' });
+  const [a, b] = queue(s, 'claude').map(e => e.value).sort((x, y) => x.text < y.text ? -1 : 1);
+  world(s, { decide: { 里程碑A: MILESTONE, 里程碑B: MILESTONE }, reject: { [key(b)]: 'duplicate_fact' } });
+  hook(s);
+  assert.equal(worldState(s).imports.length, 0, '一批在一个事务里，有一条不合格就整批不进');
+  assert.deepEqual(resultFile(s, key(b)).rejected.map(r => r.code), ['duplicate_fact']);
+  clearCalls(s);
+  world(s, { decide: { 里程碑A: MILESTONE }, fix: { duplicate_fact: null } });
+  ageRounds(s, 31);
+  hook(s);
+  const [, judge] = calls(s);
+  assert.equal(judge.kind, 'judge');
+  assert.deepEqual(judged(judge).map(e => [e.text, e.rejected]), [[b.text, 'duplicate_fact']]);
+  assert.match(judge.stdin, /`duplicate_fact` 默认交 null；只有原文写明是又发生了一次/, '重判的提示里写明默认交 null，又发生了一次的才写明区别重交');
+  assert.deepEqual(worldState(s).imports.map(row => key(row.item)), [key(a)]);
+  assert.deepEqual(delivered(s, 'claude').map(l => [l.item_id, l.status]).sort(),
+    [[a.item_id, 'imported'], [b.item_id, 'null']].sort());
+  assert.deepEqual(queue(s, 'claude'), []);
+});
+
 test('IDEMPOTENCY_CONFLICT：world 已有这个版本的另一份内容；下一轮先读回导入，找到的记进 delivered，其余照常送', t => {
   const s = sandbox(t);
   transcript(s, 'claude', [['user', '里程碑A 已完成'], ['user', '里程碑C 已完成']]);
